@@ -197,8 +197,7 @@ static func face(address: String, size: Vector2) -> TextureRect:
 	r.texture = Card.BACK
 	r.material = rounded()
 	if address != "":
-		Forge.picture(address, func(t):
-			if is_instance_valid(r): r.texture = t)
+		Forge.picture(address, r.set_texture)
 	return r
 
 
