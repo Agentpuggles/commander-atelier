@@ -1,0 +1,12 @@
+/Forge/
+/build/
+**/.godot/
+/.runtime/
+/decks/
+*.dck
+*.jar
+*.log
+.env*
+/playtests/
+*.class
+**/__pycache__/

@@ -1,0 +1,196 @@
+class_name Fx
+extends Node3D
+## Short lights and numbers over the table. They only decorate: nothing waits for them, and too many are left out.
+
+const MOST := 14
+static var BURST: Shader = preload("res://src/burst.gdshader")
+static var DISSOLVE: Shader = preload("res://src/dissolve.gdshader")
+static var ARROW: Shader = preload("res://src/arrow.gdshader")
+static var _strip: ArrayMesh
+var on := true
+var busy := false                 ## the game runs so fast that nobody could see them
+var _now := 0
+var _arrows: Array[MeshInstance3D] = []
+
+
+func _room() -> bool:
+	return on and not busy and _now < MOST and is_inside_tree()
+
+
+func _show(node: Node3D, seconds: float, step: Callable) -> void:
+	_now += 1
+	add_child(node)
+	var t := node.create_tween()
+	t.tween_method(step, 0.0, 1.0, seconds)
+	t.tween_callback(func():
+		_now -= 1
+		node.queue_free())
+
+
+## Light that runs outwards from a place on the table.
+func ring(at: Vector3, color: Color, size := 4.0, seconds := 0.45, rays := 0.0) -> void:
+	if not _room():
+		return
+	var n := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(size, size)
+	q.orientation = PlaneMesh.FACE_Y
+	n.mesh = q
+	var m := ShaderMaterial.new()
+	m.shader = BURST
+	m.set_shader_parameter("color", color)
+	m.set_shader_parameter("rays", rays)
+	n.material_override = m
+	n.position = Vector3(at.x, 0.03, at.z)
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_show(n, seconds, func(v): m.set_shader_parameter("t", v))
+
+
+## A commander comes to the table.
+func flourish(at: Vector3, color: Color) -> void:
+	if not _room():
+		return
+	ring(at, Color(color, 0.55), 7.0, 0.55, 0.6)
+	var n := MeshInstance3D.new()
+	var c := CylinderMesh.new()
+	c.top_radius = 1.5
+	c.bottom_radius = 1.35
+	c.height = 6
+	c.cap_top = false
+	c.cap_bottom = false
+	n.mesh = c
+	var m := ShaderMaterial.new()
+	m.shader = BURST
+	m.set_shader_parameter("color", Color(color, 0.4))
+	m.set_shader_parameter("pillar", true)
+	n.material_override = m
+	n.position = Vector3(at.x, 3, at.z)
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_show(n, 0.6, func(v): m.set_shader_parameter("t", v))
+	sparks(at, color, 14)
+
+
+func sparks(at: Vector3, color: Color, n := 16) -> void:
+	if not _room():
+		return
+	var p := CPUParticles3D.new()
+	p.amount = n
+	p.one_shot = true
+	p.explosiveness = 0.85
+	p.lifetime = 0.9
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(0.7, 0.05, 1)
+	p.direction = Vector3.UP
+	p.spread = 50
+	p.initial_velocity_min = 2
+	p.initial_velocity_max = 6
+	p.gravity = Vector3(0, -6, 0)
+	p.scale_amount_min = 0.07
+	p.scale_amount_max = 0.18
+	var fade := Gradient.new()
+	fade.set_color(0, color.lightened(0.4))
+	fade.set_color(1, Color(color, 0))
+	p.color_ramp = fade
+	var q := QuadMesh.new()
+	q.material = Room.spark()
+	p.mesh = q
+	p.position = at
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_show(p, 1.0, func(_v): pass)
+	p.emitting = true
+
+
+## What is left of a card that is gone. `color`: how its edge burns.
+func dissolve(card: Card, color: Color) -> void:
+	if not _room() or card.picture == null:
+		return
+	var n := MeshInstance3D.new()
+	n.mesh = Card.shape()
+	var m := ShaderMaterial.new()
+	m.shader = DISSOLVE
+	m.set_shader_parameter("picture", card.picture)
+	m.set_shader_parameter("pattern", _noise())
+	m.set_shader_parameter("color", color)
+	n.material_override = m
+	n.transform = card.transform
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var from := n.position
+	_show(n, 0.6, func(v):
+		m.set_shader_parameter("t", v)
+		n.position = from + Vector3.UP * v * 0.5)
+
+
+static var _cloud: NoiseTexture2D
+static func _noise() -> NoiseTexture2D:
+	if _cloud == null:
+		_cloud = NoiseTexture2D.new()
+		_cloud.width = 128
+		_cloud.height = 128
+		_cloud.seamless = true
+		_cloud.noise = FastNoiseLite.new()
+		_cloud.noise.frequency = 0.035
+	return _cloud
+
+
+## A number that rises and fades: life won or lost.
+func number(at: Vector3, text: String, color: Color) -> void:
+	if not on or _now >= MOST * 2 or not is_inside_tree():
+		return
+	var l := Label3D.new()
+	l.font = Badge.font()
+	l.text = text
+	l.font_size = 96
+	l.outline_size = 26
+	l.outline_modulate = Color(0.03, 0.02, 0.03)
+	l.modulate = color
+	l.pixel_size = 0.014
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.render_priority = 9
+	l.outline_render_priority = 8
+	l.position = at
+	_show(l, 1.3, func(v):
+		l.position = at + Vector3.UP * (1.0 - pow(1.0 - v, 3)) * 2.2
+		l.scale = Vector3.ONE * (1.0 + 0.6 * exp(-v * 14.0))
+		var a := 1.0 - smoothstep(0.65, 1.0, v)
+		l.modulate.a = a
+		l.outline_modulate.a = a)
+
+
+## Shows exactly these arrows: [from, to, color].
+func arrows(list: Array) -> void:
+	while _arrows.size() < list.size():
+		var n := MeshInstance3D.new()
+		n.mesh = strip()
+		n.custom_aabb = AABB(Vector3(-40, -2, -30), Vector3(80, 30, 60))
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var m := ShaderMaterial.new()
+		m.shader = ARROW
+		m.render_priority = 5
+		n.material_override = m
+		add_child(n)
+		_arrows.append(n)
+	for i in _arrows.size():
+		_arrows[i].visible = i < list.size()
+		if i < list.size():
+			var m: ShaderMaterial = _arrows[i].material_override
+			var a: Vector3 = list[i][0]
+			var b: Vector3 = list[i][1]
+			m.set_shader_parameter("from", a)
+			m.set_shader_parameter("to", b)
+			m.set_shader_parameter("high", clampf(a.distance_to(b) * 0.13, 0.35, 2.6))
+			m.set_shader_parameter("color", list[i][2])
+
+
+static func strip() -> ArrayMesh:
+	if _strip:
+		return _strip
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := 40
+	for i in n:
+		for v in [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]:
+			st.set_uv(Vector2((i + v[0]) / float(n), v[1]))
+			st.add_vertex(Vector3((i + v[0]) / float(n), 0, v[1]))
+	_strip = st.commit()
+	return _strip
