@@ -1,0 +1,19 @@
+name: Source checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check launcher and generator syntax
+        run: |
+          for file in Play.sh scripts/*.sh; do bash -n "$file"; done
+          sh -n game/forge.sh
+          python3 -m compileall -q game/art
+      - name: Keep local play data out of version control
+        run: |
+          if git ls-files | grep -Ei '(^|/)(Forge|decks|playtests|\.godot|forge-work|pictures)/|\.(jar|dck|log)$|/(save|settings)\.json$'; then
+            exit 1
+          fi
