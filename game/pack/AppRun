@@ -1,0 +1,87 @@
+#!/bin/bash
+set -u
+here="$(dirname "$(readlink -f "$0")")"
+app="$here/app"
+base="${XDG_DATA_HOME:-$HOME/.local/share}"
+[[ $base == /* ]] || base="$HOME/.local/share"
+export VC_DATA="${ATELIER_DATA:-$base/commander-atelier}"
+data="$VC_DATA"
+case "${1:-}" in
+  --folder) echo "$data"; exit ;;
+  --version) echo "Commander Atelier $(cat "$app/VERSION")"; exit ;;
+  --help|-h) echo 'Launch to play and add the application menu entry. --portable skips installation. --folder prints the data directory.'; exit ;;
+esac
+
+tell() {
+  echo "Commander Atelier: $1" >&2
+  [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]] || return
+  notify-send "Commander Atelier" "$1" 2>/dev/null ||
+    kdialog --title "Commander Atelier" --msgbox "$1" 2>/dev/null ||
+    zenity --info --title="Commander Atelier" --no-markup --text="$1" 2>/dev/null || :
+}
+
+mkdir -p "$data/forge-work" "$data/decks" || { tell "Cannot create $data"; exit 1; }
+exec 9>"$data/session.lock"
+flock -w 2 9 || { tell 'A game is already running.'; exit 1; }
+
+# Install only this user's copy. Replace files atomically, including on upgrade.
+integrate() (
+  set -e
+  local dir="$base/commander-atelier/bin" apps="$base/applications"
+  local icons="$base/icons/hicolor/scalable/apps"
+  local dest="$dir/Commander-Atelier.AppImage" menu="$apps/commander-atelier.desktop"
+  local icon="$icons/commander-atelier.svg" tmp=""
+  [[ $dest != *[[:cntrl:]]* ]] || exit 1
+  mkdir -p "$dir" "$apps" "$icons"
+  trap '[[ -z $tmp ]] || rm -f -- "$tmp"' EXIT
+  if [[ ! "$APPIMAGE" -ef "$dest" ]] && ! cmp -s "$APPIMAGE" "$dest"; then
+    tmp=$(mktemp "$dir/.image.XXXXXX")
+    cp --reflink=auto -- "$APPIMAGE" "$tmp"
+    chmod 755 "$tmp"
+    mv -fT "$tmp" "$dest"
+  fi
+  if ! cmp -s "$here/commander-atelier.svg" "$icon"; then
+    tmp=$(mktemp "$icons/.atelier.XXXXXX")
+    install -m644 "$here/commander-atelier.svg" "$tmp"
+    mv -fT "$tmp" "$icon"
+  fi
+  tmp=$(mktemp "$apps/.atelier.XXXXXX")
+  # Escape Exec field codes, quoted arguments and desktop-entry backslashes.
+  local path
+  path=$(printf '%s' "$dest" | sed 's/%/%%/g; s/["`$\\]/\\&/g; s/\\/\\\\/g')
+  sed '/^Exec=/d' "$here/commander-atelier.desktop" >"$tmp"
+  printf 'Exec="%s"\n' "$path" >>"$tmp"
+  if ! cmp -s "$tmp" "$menu"; then
+    chmod 644 "$tmp"
+    mv -fT "$tmp" "$menu"
+    update-desktop-database "$apps" >/dev/null 2>&1 || :
+  fi
+)
+if [[ ${1:-} == --portable ]]; then
+  shift
+elif [[ -n ${APPIMAGE:-} && -f $APPIMAGE ]]; then
+  integrate
+  if (( $? != 0 )); then tell "Could not add the menu shortcut. You can still play using this file."; fi
+fi
+
+export VC_START="$app/forge.sh" VC_FORGE="$app/forge" VC_CLASSES="$app/classes" VC_JAVA="$app/java/bin/java"
+rm -f "$data/forge-work/pid"
+cd "$app" || exit 1
+"$app/godot" --main-pack "$app/game.pck" "$@" 9>&- &
+game=$!
+trap 'kill "$game" 2>/dev/null' INT TERM HUP
+wait "$game"
+code=$?
+# Allow Forge to finish writing the save before the AppImage unmounts.
+java="$(cat "$data/forge-work/pid" 2>/dev/null)"
+running() { [[ $java =~ ^[0-9]+$ && -r /proc/$java/cmdline ]] && tr '\0' '\n' <"/proc/$java/cmdline" | grep -qxF -- "-Dvc.home=$data"; }
+for ((i=0; i<60; i++)); do
+  running || break
+  if ((i==30)); then kill "$java" 2>/dev/null; fi
+  sleep 0.2
+done
+case $code in
+  0|129|130|143) ;;
+  *) tell "Game exited with error $code. Check $data/logs/godot.log." ;;
+esac
+exit "$code"

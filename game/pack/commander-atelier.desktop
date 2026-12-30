@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Commander Atelier
+Comment=Four-player Commander at one table, with Forge's rules
+Exec=AppRun
+Icon=commander-atelier
+Categories=Game;CardGame;
+Terminal=false

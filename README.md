@@ -19,6 +19,22 @@ A tabletop client for four-player Commander. Forge handles the rules and compute
 
 ## First game
 
+**Linux PC • CachyOS KDE Plasma and Zorin OS GNOME • x86-64**
+
+1. Download **Commander-Atelier-Linux.tar** from the release or get it from the host.
+2. Right-click the archive and choose **Extract Here**. Double-click **Commander-Atelier-x86_64.AppImage** and choose **Run** if asked.
+3. Choose **Play alone** and pick a deck. Next time, search for **Commander Atelier** in your application menu.
+
+The AppImage includes Godot, Java, Forge and the Commander precons. No terminal, administrator privileges or FUSE setup is needed. Internet access loads uncached card pictures. Run the same release on each computer for multiplayer.
+
+If you received the bare AppImage, enable **Properties → Permissions → Allow executing file as program** or **Is executable** if necessary. The archive preserves this permission. Allow space for an installed copy and temporary extraction.
+
+First launch saves the AppImage under `~/.local/share/commander-atelier/bin/` and installs a user menu entry and icon. Running an updated download replaces the installed copy. To uninstall, remove the bin folder, `~/.local/share/applications/commander-atelier.desktop` and `~/.local/share/icons/hicolor/scalable/apps/commander-atelier.svg`. Keep the rest of the data folder for decks and saves. A custom XDG_DATA_HOME replaces ~/.local/share.
+
+## Build from source
+
+These steps are for developers. Players can use the packaged app above.
+
 Use Linux with Bash, flock, Godot 4.8 on your PATH as `godot`, and JDK 17 with both `java` and `javac`. Download [Forge Desktop](https://github.com/Card-Forge/forge/releases) separately. The bridge was tested with **2.0.16**. Other releases can change the Java API.
 
 Extract Forge into `Forge/` beside `Play.sh`, or point the launcher at the folder containing `res/` and one `forge-gui-desktop-*-jar-with-dependencies.jar`.
@@ -30,6 +46,10 @@ FORGE_HOME="/path/to/forge-desktop" ./Play.sh
 The first start compiles the bridge and imports the art. Choose **Play alone**, pick a deck and three opponents, then **Start game**. Use a Forge precon or put a Commander .dck file in `decks/` before first launch. Card pictures load on demand over the network.
 
 Save data defaults to `~/.local/share/commander-atelier`, respecting XDG_DATA_HOME. Add further decks to the data folder's `decks/` directory. Set ATELIER_DATA to an absolute path for an independent profile.
+
+### Packaging a release
+
+From the Git checkout, with Forge configured, run `game/pack/build.sh --download`. It downloads checksum-pinned tools, compiles the bridge and packages a private Java runtime, Godot, source and licenses. Build tools include Git, Bash, curl, bsdtar, GNU tar, gzip, binutils and rsvg-convert. The outputs in `build/` are the AppImage, checksum and permission-preserving tar archive. Attach the archive to a release for easy installation. Keep personal assets out of the tracked game directory.
 
 ## Around the table
 
