@@ -1049,6 +1049,26 @@ func _window() -> Vector3:
 	return Vector3(tall, tall * size.x / size.y, tall * HAND_TALL / Card.H)
 
 
+## Where the cards of your hand rest, in pixels from the middle of the window.
+func _hand_row() -> Dictionary:
+	var n := _hand.size()
+	var size := get_viewport().get_visible_rect().size
+	var free := maxf(300.0,size.x-room_left-room_right-10.0)
+	var ratio := Card.W/Card.H
+	# Reserve a complete face for a normal seven-card hand, even beside the reader.
+	# Beyond seven, overlap the extra cards while keeping the same readable scale.
+	var count := mini(7,n)
+	var height := minf((free-4.0*(count-1))/(ratio*count),size.y*HAND_TALL)
+	var step := minf(height*ratio+4.0,(free-height*ratio)/maxf(1,n-1))
+	return {free = free, middle = (room_left-room_right)*0.5, height = height, step = step}
+
+
+func _hand_x(i: int, height: float, row: Dictionary) -> float:
+	var x: float = row.middle + (i-(_hand.size()-1)*0.5)*row.step
+	var reach := maxf(0.0,(row.free-height*Card.W/Card.H)*0.5)
+	return clampf(x,row.middle-reach,row.middle+reach)
+
+
 ## Keep all four corners inside the window, including the card raised on hover.
 ## Compensate for each depth offset so perspective never pushes the last card down.
 func _place_hand() -> void:
@@ -1056,22 +1076,13 @@ func _place_hand() -> void:
 	if n == 0: return
 	var size := get_viewport().get_visible_rect().size
 	var unit := _window().x/size.y
-	var free := maxf(300.0,size.x-room_left-room_right-10.0)
-	var middle := (room_left-room_right)*0.5
-	var ratio := Card.W/Card.H
-	# Reserve a complete face for a normal seven-card hand, even beside the reader.
-	# Beyond seven, overlap the extra cards while keeping the same readable scale.
-	var count := mini(7,n)
-	var height := minf((free-4.0*(count-1))/(ratio*count),size.y*HAND_TALL)
-	var step := minf(height*ratio+4.0,(free-height*ratio)/maxf(1,n-1))
+	var row := _hand_row()
 	for i in n:
 		var card := _hand[i]
 		if card == _pressed and _doing == "hand": continue
 		var up := card.handle == hover and _doing == ""
-		var h := size.y*0.39 if up else height
-		var x := middle + (i-(n-1)*0.5)*step
-		var reach := maxf(0.0,(free-h*ratio)*0.5)
-		x = clampf(x,middle-reach,middle+reach)
+		var h: float = size.y*0.39 if up else row.height
+		var x := _hand_x(i,h,row)
 		var y := -size.y*0.5 + h*0.5 + 11.0
 		var depth := HAND_AT - (0.72 if up else i*minf(0.025,0.55/n))
 		var factor := unit*depth/HAND_AT
@@ -1080,9 +1091,26 @@ func _place_hand() -> void:
 		card.goal = camera.transform * Transform3D(face,at)
 
 
+## The card resting under this point of the window. The raised card is large enough to cover its neighbours,
+## so along the hand's own row the pointer goes by where cards rest, not by what is drawn on top.
+func _hand_at(at: Vector2) -> Card:
+	if _hand.is_empty(): return null
+	var size := get_viewport().get_visible_rect().size
+	var row := _hand_row()
+	if at.y < size.y - 11.0 - row.height: return null
+	var x := at.x - size.x*0.5
+	var half: float = row.height*Card.W/Card.H*0.5
+	if x < _hand_x(0,row.height,row)-half or x > _hand_x(_hand.size()-1,row.height,row)+half: return null
+	for i in range(_hand.size()-1,0,-1):
+		if x >= _hand_x(i,row.height,row)-half: return _hand[i]
+	return _hand[0]
+
+
 # ---- The pointer ----
 
 func _under(at: Vector2) -> Card:
+	var held := _hand_at(at)
+	if held: return held
 	var from := camera.project_ray_origin(at)
 	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + camera.project_ray_normal(at) * 300))
 	return hit.collider.get_meta("card") if hit and hit.collider.has_meta("card") else null

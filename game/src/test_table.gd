@@ -680,6 +680,15 @@ func _windows() -> void:
 						for z in [-0.5,0.5]:
 							var v := table.camera.unproject_position(held.goal*Vector3(x*Card.W,0,z*Card.H))
 							ok(v.y<seen.y-4 and v.x>left and v.x<seen.x-324,"hand clipped at %s on %s" % [v,size])
+		# With either end card raised, every card can still be reached along the row.
+		for raised in [table._hand.front(),table._hand.back()]:
+			table.hover = raised.handle
+			table._place_hand()
+			var row := table._hand_row()
+			for i in table._hand.size():
+				var left: float = table._hand_x(i,row.height,row)-row.height*Card.W/Card.H*0.5
+				var at := Vector2(seen.x*0.5+left+2.0,seen.y-20.0)
+				ok(table._under(at)==table._hand[i],"raised card blocks hand card %d on %s" % [i,seen])
 		table.hover = ""
 		table.focus(-1)
 		table.room_left = 446.0
