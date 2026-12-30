@@ -81,10 +81,10 @@ func _open() -> void:
 	_back.custom_minimum_size = Vector2(wide, high) * 0.62
 	if picture != "":
 		_face.texture = null
-		Forge.picture(picture, func(t): if picture == str(Forge.cards.get(_want, {}).get("img", _picture)): _face.texture = t)
+		Forge.picture_for(self, picture, func(t): if picture == str(Forge.cards.get(_want, {}).get("img", _picture)): _face.texture = t)
 	if other != "":
 		_back.texture = null
-		Forge.picture(other, func(t): if other == str(Forge.cards.get(_want, {}).get("img2", "")): _back.texture = t)
+		Forge.picture_for(self, other, func(t): if other == str(Forge.cards.get(_want, {}).get("img2", "")): _back.texture = t)
 	var notes := []
 	if _say != "": notes.append(_say)
 	if c.get("down", false): notes.append(str(c.get("text", "A face-down card")))

@@ -603,6 +603,15 @@ func say(text: String) -> void:
 # ---- Pictures ----
 
 ## Calls back with the picture at this address, now or once it is here. Only the path counts: it is asked from the Forge you play with.
+func picture_for(target: Node, address: String, done: Callable) -> void:
+	# The engine can report a lambda as valid after the card it references has gone.
+	var owner_ref := weakref(target) as WeakRef
+	picture(address, func(texture):
+		var node = owner_ref.get_ref()
+		if node != null and not node.is_queued_for_deletion():
+			done.call(texture))
+
+
 func picture(address: String, done: Callable) -> void:
 	var at := address.find("/img/")
 	if at < 0:

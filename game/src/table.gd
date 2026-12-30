@@ -884,7 +884,7 @@ func _counted(seat: int, p: Dictionary) -> void:
 			if g[0].get_meta("img", "") != known.img:
 				g[0].set_meta("img", known.img)
 				var m: StandardMaterial3D = g[0].material_override
-				Forge.picture(known.img, func(t): m.albedo_texture = t)
+				Forge.picture_for(self, known.img, func(t): m.albedo_texture = t)
 		g[1].write("+%d" % int(tax[i]) if i < tax.size() and int(tax[i]) > 0 else "", "tax", 0.56 if seat == 0 else 0.62)
 		g[1].position = seat_frame(seat) * (at + Vector3(0, 0.27, Card.H * 0.36 * big))
 	if seat == 0:

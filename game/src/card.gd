@@ -155,7 +155,7 @@ func show_info(c: Dictionary) -> void:
 			picture = null
 			_dress()
 		else:
-			Forge.picture(address, func(t):
+			Forge.picture_for(self, address, func(t):
 				if is_instance_valid(self) and _shown == address:
 					picture = t
 					if caption: caption.visible=false
@@ -293,7 +293,7 @@ func turn_over(on: bool) -> void:
 	if not on or address == "":
 		flipped = false
 		return
-	Forge.picture(address, func(t):
+	Forge.picture_for(self, address, func(t):
 		if is_instance_valid(self) and str(info.get("img2", "")) == address and Input.is_key_pressed(KEY_F):
 			if _other_side != address:
 				_other_side = address

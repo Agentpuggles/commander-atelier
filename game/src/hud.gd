@@ -302,7 +302,7 @@ func _show_question(s: Dictionary, p: Dictionary, q: Dictionary, aims: Array) ->
 	_thumb.visible = c.has("img")
 	if c.has("img"):
 		_thumb.texture = null
-		Forge.picture(c.img, func(t): if Forge.cards.get(_about, {}).get("img", "") == c.img: _thumb.texture = t)
+		Forge.picture_for(self, c.img, func(t): if Forge.cards.get(_about, {}).get("img", "") == c.img: _thumb.texture = t)
 	var inner := _ask_wide() - 26.0
 	_text.add_theme_font_size_override("normal_font_size", 18 if text.length() < 110 else 16)
 	_text.set_meta("size", 18 if text.length() < 110 else 16)

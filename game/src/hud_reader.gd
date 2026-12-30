@@ -223,7 +223,7 @@ func _paint() -> void:
 	_body.scroll_to_line(0)
 	_refresh()
 	if url!="" and not c.get("down",false):
-		Forge.picture(url,func(tex):
+		Forge.picture_for(self, url,func(tex):
 			if mine == _token:
 				_pic.texture = tex
 				_refresh())
