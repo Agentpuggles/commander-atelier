@@ -113,6 +113,32 @@ func _check() -> void:
 	_reader_filter()
 	_combat_checks()
 	_updates()
+	await _scrolled_vote()
+
+
+func _scrolled_vote() -> void:
+	var row := HBoxContainer.new()
+	add_child(row)
+	var prompt := UI.rich(16, UI.TEXT, 230)
+	prompt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(prompt)
+	UI.write(prompt, "Vote for a creature.\n" + "Choose one creature on the battlefield. ".repeat(14) + "\nVote:")
+	UI.limit(prompt, 92)
+	for i in 3: await get_tree().process_frame
+	prompt.get_v_scroll_bar().value = 9999
+	for i in 3: await get_tree().process_frame
+	ok(prompt.get_paragraph_count() == 3 and prompt.get_v_scroll_bar().value > 0, "Scroll the multi-line vote")
+	var original := prompt
+	prompt = UI.for_rewrite(prompt)
+	ok(prompt != original and prompt.get_parent()==row, "Retire the scrolled layout before reuse")
+	prompt.custom_minimum_size = Vector2(340,0)
+	prompt.size.x = 340
+	UI.write(prompt, "Waiting for the other players.")
+	UI.limit(prompt,198)
+	for i in 3: await get_tree().process_frame
+	ok(prompt.get_paragraph_count()==1 and prompt.get_v_scroll_bar().value==0, "Short prompt starts at the top")
+	ok(prompt.size_flags_horizontal==Control.SIZE_EXPAND_FILL and prompt.fit_content, "Preserve the prompt layout")
+	row.queue_free()
 
 
 func _updates() -> void:

@@ -95,6 +95,7 @@ func show_state(s: Dictionary, p: Dictionary) -> void:
 	if want == "" or _seen.get(want, false) or want == "fast" and not hud.hosting(): return
 	_seen[want] = true
 	_store()
+	_text = UI.for_rewrite(_text)
 	UI.write(_text, TIPS[want])
 	visible = true
 	reset_size()

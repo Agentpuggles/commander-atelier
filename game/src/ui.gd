@@ -124,6 +124,25 @@ static func rich(size := 18, color := TEXT, wide := 0.0) -> RichTextLabel:
 	return r
 
 
+## Godot 4.8 retains first_line across RichTextLabel.clear(). Reusing a scrolled
+## multi-paragraph label for a shorter message can crash the next redraw.
+## Retire that layout before changing its width, font or content.
+static func for_rewrite(old: RichTextLabel) -> RichTextLabel:
+	if old.get_paragraph_count() <= 1: return old
+	var fresh := rich(int(old.get_meta("size",18)))
+	fresh.custom_minimum_size = old.custom_minimum_size
+	fresh.size_flags_horizontal = old.size_flags_horizontal
+	fresh.size_flags_vertical = old.size_flags_vertical
+	fresh.fit_content = old.fit_content
+	fresh.scroll_active = old.scroll_active
+	fresh.mouse_filter = old.mouse_filter
+	fresh.focus_mode = old.focus_mode
+	fresh.visible = old.visible
+	old.replace_by(fresh)
+	old.queue_free()
+	return fresh
+
+
 ## Puts a text in, with {T}, {W}, {2} and so on as small signs. Words in `marks` get their own colour (word -> colour).
 static func write(r: RichTextLabel, text: String, marks := {}) -> void:
 	r.clear()

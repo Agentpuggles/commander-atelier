@@ -219,6 +219,7 @@ func _paint() -> void:
 		if c.has("dmg"): detail.append("%d marked damage" % int(c.dmg))
 		if c.get("sick",false): detail.append("Entered this turn")
 	if detail.is_empty(): detail.append(_title.text)
+	_body = UI.for_rewrite(_body)
 	UI.write(_body,"\n\n".join(detail))
 	_body.scroll_to_line(0)
 	_refresh()

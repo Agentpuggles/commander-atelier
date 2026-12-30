@@ -97,6 +97,7 @@ func _open() -> void:
 	if int(c.get("owner", c.get("seat", 0))) != int(c.get("seat", 0)): now.append("belongs to " + Words.name_of(int(c.owner)))
 	if not now.is_empty(): notes.append(", ".join(now))
 	_panel.visible = not notes.is_empty()
+	_text = UI.for_rewrite(_text)
 	_text.custom_minimum_size.x = all - 20
 	_text.size.x = all - 20
 	UI.write(_text, "\n".join(notes))
