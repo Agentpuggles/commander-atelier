@@ -197,7 +197,10 @@ static func face(address: String, size: Vector2) -> TextureRect:
 	r.texture = Card.BACK
 	r.material = rounded()
 	if address != "":
-		Forge.picture(address, r.set_texture)
+		var target := weakref(r) as WeakRef
+		Forge.picture(address, func(t):
+			var live = target.get_ref()
+			if live != null: live.texture = t)
 	return r
 
 

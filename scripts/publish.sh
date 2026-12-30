@@ -76,7 +76,7 @@ trap 'rm -rf "$scratch"' EXIT
 echo "Starting a packaged game with isolated data..."
 XDG_DATA_HOME="$scratch/data" XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" ATELIER_DATA="$scratch/save" VC_TEST=5,610 VC_PACE=60 ATELIER_MATCH=1 timeout 100 "build/$image" --headless --max-fps 60 >build/smoke.log 2>&1
 grep -q '^TEST DONE' build/smoke.log && grep -q '^MATCH [1-9]' build/smoke.log || die 'Game did not start. Check build/smoke.log.'
-if grep -E 'SCRIPT ERROR|PROBLEM failed|Parse Error' build/smoke.log; then die 'Smoke test failed.'; fi
+if sed '/^TEST DONE/q' build/smoke.log | grep -E '^ERROR:|SCRIPT ERROR|PROBLEM|Parse Error'; then die 'Smoke test failed.'; fi
 desktop-file-validate "$scratch/data/applications/commander-atelier.desktop"
 cmp "build/$image" "$scratch/data/commander-atelier/bin/Commander-Atelier.AppImage"
 [[ $(git rev-parse HEAD) == "$commit" && -z $(git status --porcelain) ]] || die 'Source changed while building. Review and retry.'

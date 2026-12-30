@@ -474,6 +474,9 @@ final class Lobby implements Door.Rooms {
     }
 
     private synchronized Map<String, Object> join(JsonObject r, Door.Visit visit) {
+        String theirs = text(r, "version", 16);
+        if (!compatible(theirs, text(r, "release", 32)))
+            throw new Refusal(403, "version", "You and the host have different versions of the game");
         Place known = find(text(r, "token", 64));
         if (known != null) return Map.of("ok", true, "token", known.token, "place", known.at);
         if (!open) throw new Refusal(403, "closed", "This lobby is closed");
@@ -485,9 +488,6 @@ final class Lobby implements Door.Rooms {
             visit.wrong++;
             throw new Refusal(403, "code", "That code is not right");
         }
-        String theirs = text(r, "version", 16);
-        if (!compatible(theirs, text(r, "release", 32)))
-            throw new Refusal(403, "version", "You and the host have different versions of the game");
         if (playing()) throw new Refusal(403, "started", "The game has already started");
         String name = Match.clean(text(r, "name", 100));
         Place free = null;
