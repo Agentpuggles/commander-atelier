@@ -114,6 +114,49 @@ func _check() -> void:
 	_combat_checks()
 	_updates()
 	await _scrolled_vote()
+	_hand_inspection()
+
+
+func _inspect_key(code: Key, pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func _hand_inspection() -> void:
+	table.clear()
+	var a := card(0, "hand", "creature", {img="fixture-a"})
+	var b := card(0, "hand", "land", {img="fixture-b"})
+	game([a,b])
+	var hud := Hud.new()
+	hud.table = table
+	add_child(hud)
+	var preview = hud.large
+	for key in [KEY_ALT, KEY_Z]:
+		hud.show_large(a.h)
+		preview._process(0.25)
+		ok(not preview.visible, "Normal hand hover should only lift the card")
+		_inspect_key(key,true)
+		preview._process(0.01)
+		ok(preview.visible and preview._huge, "Inspect after resting the pointer on a hand card")
+		hud.show_large(b.h)
+		ok(preview.visible and preview._want==b.h, "Inspect next card while holding the key")
+		_inspect_key(key,false)
+		preview._process(0.01)
+		ok(not preview.visible, "Release inspection key to return to hand hover")
+		hud.show_large("")
+		_inspect_key(key,true)
+		preview._process(0.01)
+		ok(not preview.visible, "No inspection without a target")
+		hud.show_large(a.h)
+		ok(preview.visible,"Inspect immediately when hovering with the key held")
+		hud.show_large("")
+		ok(not preview.visible, "Leaving the hand dismisses the card")
+		_inspect_key(key,false)
+		preview._process(0.01)
+	hud.queue_free()
 
 
 func _scrolled_vote() -> void:

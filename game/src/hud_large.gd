@@ -48,7 +48,7 @@ func want(h: String, text := "") -> void:
 	_say = text
 	_wait = WAIT if h != "" or text != "" else 0.0
 	if _wait == 0.0: visible = false
-	elif visible: _open() # already looking at cards: go straight to the next
+	elif visible or _huge: _open() # Holding inspect bypasses the ordinary hover delay.
 
 
 func _process(delta: float) -> void:
@@ -58,7 +58,8 @@ func _process(delta: float) -> void:
 	var huge := Input.is_key_pressed(KEY_ALT) or Input.is_key_pressed(KEY_Z) and not get_viewport().gui_get_focus_owner() is LineEdit
 	if huge != _huge:
 		_huge = huge
-		if visible: _open()
+		# A resting hand card lifts in place and has no visible preview to resize.
+		if visible or (_huge and _want != ""): _open()
 	if visible and _around != _rects(): position = _best(get_parent().size) # a panel has opened under it
 
 
