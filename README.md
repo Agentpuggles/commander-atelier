@@ -31,6 +31,12 @@ If you received the bare AppImage, enable **Properties → Permissions → Allow
 
 First launch saves the AppImage under `~/.local/share/commander-atelier/bin/` and installs a user menu entry and icon. Running an updated download replaces the installed copy. To uninstall, remove the bin folder, `~/.local/share/applications/commander-atelier.desktop` and `~/.local/share/icons/hicolor/scalable/apps/commander-atelier.svg`. Keep the rest of the data folder for decks and saves. A custom XDG_DATA_HOME replaces ~/.local/share.
 
+## Updates and multiplayer
+
+If you have v0.1.0, [download the latest Linux archive](https://github.com/Agentpuggles/commander-atelier/releases/latest/download/Commander-Atelier-Linux.tar) once and run the extracted AppImage. Use your application menu after that.
+
+Starting with v0.1.1, the installed app checks GitHub for a signed update on launch. Choose **Update & Restart** or **Later**. Click the version on the main menu to check again. Updates are optional, and the game can start offline. Leave multiplayer before updating. Host and guests must use the same version, including when returning to a saved game.
+
 ## Build from source
 
 These steps are for developers. Players can use the packaged app above.
@@ -46,6 +52,10 @@ FORGE_HOME="/path/to/forge-desktop" ./Play.sh
 The first start compiles the bridge and imports the art. Choose **Play alone**, pick a deck and three opponents, then **Start game**. Use a Forge precon or put a Commander .dck file in `decks/` before first launch. Card pictures load on demand over the network.
 
 Save data defaults to `~/.local/share/commander-atelier`, respecting XDG_DATA_HOME. Add further decks to the data folder's `decks/` directory. Set ATELIER_DATA to an absolute path for an independent profile.
+
+### Publishing an update
+
+For the maintainer, commit the reviewed changes on main, then run `scripts/publish.sh` from the original signing checkout. It increments the patch version if needed, uses the latest commit titles for notes (override with `docs/releases/vX.Y.Z.md`), packages and tests, signs the update record, pushes main and publishes a GitHub release after checking the draft uploads. It uses the GitHub CLI, OpenSSL, Python 3, desktop-file-utils, Godot and the packaging tools below. The private signing key lives outside the tracked tree at `.git/atelier-release.pem`. Back it up privately. Never include it with a release.
 
 ### Packaging a release
 

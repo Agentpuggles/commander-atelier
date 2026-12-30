@@ -112,6 +112,29 @@ func _check() -> void:
 	await _camera_controls()
 	_reader_filter()
 	_combat_checks()
+	_updates()
+
+
+func _updates() -> void:
+	const Updates = preload("res://src/updater.gd")
+	ok(Updates.newer("1.10.0","1.9.9"),"Compare numeric releases")
+	for bad_version in ["1.9.9","1.8.0","bad","../../10","1.20.0-preview"]:
+		ok(not Updates.newer(bad_version,"1.9.9"),"Reject old or malformed update")
+	ok(Forge.compatibility({version=Forge.CALLS,release=Forge.release_version()})=="","Same version can join")
+	ok(Forge.compatibility({version=Forge.CALLS,release="0.1.0"})!="","Old release cannot join")
+	ok(Forge.compatibility({version=1})!="","Legacy host cannot join")
+	var path := OS.get_environment("ATELIER_TEST_MANIFEST")
+	if path.is_empty(): return
+	var data := FileAccess.get_file_as_bytes(path)
+	var info := Updates.verified(data)
+	ok(not info.is_empty(),"Verify publisher signature")
+	if info.is_empty(): return
+	ok(info.version==Forge.release_version(),"Release matches project version")
+	ok(Updates.valid_file(OS.get_environment("ATELIER_TEST_IMAGE"),info),"Signed asset digest matches")
+	ok(not Updates.valid_file(path,info),"Reject wrong asset")
+	var tampered: Dictionary = JSON.parse_string(data.get_string_from_utf8())
+	tampered.payload += " "
+	ok(Updates.verified(JSON.stringify(tampered).to_utf8_buffer()).is_empty(),"Reject tampered release")
 
 
 func _combat_checks() -> void:

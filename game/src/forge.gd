@@ -12,7 +12,7 @@ signal link(text: String)       ## trouble with the connection to the host; empt
 
 const Wire = preload("res://src/lobby_wire.gd")
 const Relay = preload("res://src/lobby_relay.gd")
-const CALLS := 1                 ## version of the calls in docs/MULTIPLAYER.md
+const CALLS := 2                 ## version of the calls in docs/MULTIPLAYER.md
 const NEWS := 6 << 20           ## no answer from a host may be larger than this
 const PICTURE := 4 << 20
 const SHELF := 400 << 20        ## pictures kept on disk
@@ -79,6 +79,7 @@ func _begin() -> void:
 	var script := OS.get_environment("VC_START")
 	if script == "":
 		script = ProjectSettings.globalize_path("res://forge.sh")
+	OS.set_environment("ATELIER_VERSION",release_version())
 	pid = OS.create_process("/bin/sh", [script, data, str(port), str(OS.get_process_id())])
 	if pid < 0:
 		failed.emit("Forge could not be started.")
@@ -419,6 +420,17 @@ func old_seat() -> Dictionary:
 	return s if s is Dictionary and s.has("token") and Time.get_unix_time_from_system() - float(s.get("when", 0)) < 86400 else {}
 
 
+func release_version() -> String:
+	return ProjectSettings.get_setting("application/config/version")
+
+
+func compatibility(r: Dictionary) -> String:
+	var host := plain(r.get("release","0.1.0 or older"),32)
+	if int(r.get("version",0)) == CALLS and host == release_version():
+		return ""
+	return "Different game versions. Host: %s • You: %s. Update to the same release from the main menu before joining." % [host,release_version()]
+
+
 func join_table(where: Dictionary, name: String, old := "") -> String:
 	await leave_table()
 	_turn_to()
@@ -441,10 +453,10 @@ func join_table(where: Dictionary, name: String, old := "") -> String:
 			"Nobody answers. Is the host's table open, and is playit.gg running there? Then ask for a new invite.")
 	elif str(r.get("app", "")) != "virtual-commander":
 		why = "Something else answers there, not Virtual Commander. Ask the host for a new invite."
-	elif int(r.get("version", 0)) != CALLS:
-		why = "You and the host have different versions of the game. Both need the newest one."
+	else:
+		why = compatibility(r)
 	if why == "":
-		var body := {code = remote.code, name = name, version = str(CALLS)}
+		var body := {code = remote.code, name = name, version = str(CALLS), release = release_version()}
 		if old != "":
 			body.token = old
 		r = await ask("/v1/join", body, 20.0)

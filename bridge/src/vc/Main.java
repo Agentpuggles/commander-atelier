@@ -81,7 +81,7 @@ public final class Main {
                 switch (path) {
                     case "/v1/hello" -> {
                         var saved = Save.summary();
-                        reply(x, 200, Map.of("ok", true, "app", "virtual-commander", "version", Lobby.VERSION,
+                        reply(x, 200, Map.of("ok", true, "app", "virtual-commander", "version", Lobby.VERSION, "release", Lobby.RELEASE,
                                 "game", match == null ? "" : match.id, "last", Settings.all(), "saved", saved == null ? Map.of() : saved));
                     }
                     case "/v1/decks" -> {

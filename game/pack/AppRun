@@ -57,11 +57,29 @@ integrate() (
     update-desktop-database "$apps" >/dev/null 2>&1 || :
   fi
 )
+unset ATELIER_STAGE
+installed="$base/commander-atelier/bin/Commander-Atelier.AppImage"
+marker="$installed.version"
+version=$(cat "$app/VERSION")
 if [[ ${1:-} == --portable ]]; then
   shift
 elif [[ -n ${APPIMAGE:-} && -f $APPIMAGE ]]; then
+  # Opening a stale download after a successful upgrade should start the newer copy.
+  if [[ -x $installed && -f $marker && ! $APPIMAGE -ef $installed ]]; then
+    read -r existing < "$marker"
+    if [[ $existing != "$version" && $(printf '%s\n' "$existing" "$version" | sort -V | tail -1) == "$existing" ]]; then
+      exec 9>&-
+      exec "$installed" "$@"
+    fi
+  fi
   integrate
-  if (( $? != 0 )); then tell "Could not add the menu shortcut. You can still play using this file."; fi
+  if (( $? != 0 )); then
+    tell "Could not add the menu shortcut. You can still play using this file."
+  else
+    printf '%s\n' "$version" > "$marker"
+    ATELIER_STAGE=$(mktemp "$installed.update.XXXXXXXX") || ATELIER_STAGE=""
+    export ATELIER_STAGE
+  fi
 fi
 
 export VC_START="$app/forge.sh" VC_FORGE="$app/forge" VC_CLASSES="$app/classes" VC_JAVA="$app/java/bin/java"
@@ -80,6 +98,17 @@ for ((i=0; i<60; i++)); do
   if ((i==30)); then kill "$java" 2>/dev/null; fi
   sleep 0.2
 done
+if [[ $code == 42 && -n ${ATELIER_STAGE:-} && -s $ATELIER_STAGE ]]; then
+  # Godot only requests this exit after verifying the signed manifest and binary.
+  if ! running && chmod 755 "$ATELIER_STAGE" && mv -fT "$ATELIER_STAGE" "$installed"; then
+    unset ATELIER_STAGE
+    exec 9>&-
+    cd "$base"
+    exec "$installed"
+  fi
+  tell "Could not replace the game. Your previous copy is still installed."
+fi
+[[ -z ${ATELIER_STAGE:-} ]] || rm -f -- "$ATELIER_STAGE"
 case $code in
   0|129|130|143) ;;
   *) tell "Game exited with error $code. Check $data/logs/godot.log." ;;

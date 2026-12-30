@@ -114,6 +114,7 @@ func _rects() -> Array:
 func _best(room: Vector2) -> Vector2:
 	var pointer: Vector2 = get_parent().get_local_mouse_position()
 	_around = _rects()
+	var choice: Rect2 = hud._choice.get_global_rect() if hud._choice.is_visible_in_tree() else Rect2()
 	var panels: Array = _around.map(func(r): return r.grow(4))
 	var cards: Array = hud.card_places()
 	# Your own hand is worth more than the cards on the table.
@@ -126,6 +127,7 @@ func _best(room: Vector2) -> Vector2:
 			var at := Vector2(lerpf(12, maxf(12, free.x), i / 14.0), lerpf(8, maxf(8, free.y), j / 6.0))
 			var r := Rect2(at, _size)
 			var cost := 0.0
+			if choice.intersects(r): cost += 100000.0
 			for p: Rect2 in panels:
 				if p.intersects(r): cost += 4.0 + p.intersection(r).get_area() * 0.004
 			if r.grow(64).has_point(pointer): cost += 400.0

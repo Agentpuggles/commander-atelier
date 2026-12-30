@@ -28,7 +28,7 @@ func _notification(what: int) -> void:
 	# Give the audio thread time to release its looping stream before engine teardown.
 	get_tree().paused = true
 	await get_tree().create_timer(0.2, true, false, true).timeout
-	get_tree().quit()
+	get_tree().quit(42 if menu.update_ready else 0)
 
 
 func _ready() -> void:

@@ -2,6 +2,8 @@ class_name Menu
 extends CanvasLayer
 ## The menu in front of the room: go on, play alone, play with friends (lobby.gd), decks, settings.
 
+var update_ready := false
+
 signal start(wanted: Dictionary)
 signal back
 signal setting(name: String, value)
@@ -118,6 +120,9 @@ func _make_nav() -> void:
 	_item("decks", "Decks", func(): open("decks"))
 	_item("settings", "Settings", func(): open("settings"))
 	_item("quit", "Quit", _quit)
+	var updater := preload("res://src/updater.gd").new()
+	add_child(updater)
+	updater.setup(self, _nav)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.custom_minimum_size.x = 316
 	_status.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)

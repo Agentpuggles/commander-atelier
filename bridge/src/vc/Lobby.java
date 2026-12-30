@@ -21,7 +21,12 @@ import java.util.regex.Pattern;
  */
 final class Lobby implements Door.Rooms {
     /** Of these calls. A client made for another number does not fit. */
-    static final int VERSION = 1;
+    static final int VERSION = 2;
+    static final String RELEASE = System.getenv().getOrDefault("ATELIER_VERSION", "unknown");
+
+    static boolean compatible(String protocol, String release) {
+        return String.valueOf(VERSION).equals(protocol) && !"unknown".equals(RELEASE) && RELEASE.equals(release);
+    }
     private static final String LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final Pattern PICTURE = Pattern.compile("/img/([0-9a-f]{1,40})\\.(png|jpg)");
     private static final Pattern NUMBER = Pattern.compile("-?\\d{1,9}");
@@ -465,7 +470,7 @@ final class Lobby implements Door.Rooms {
     }
 
     private static Door.Answer hello() {
-        return Door.json(200, Map.of("ok", true, "app", "virtual-commander", "version", VERSION));
+        return Door.json(200, Map.of("ok", true, "app", "virtual-commander", "version", VERSION, "release", RELEASE));
     }
 
     private synchronized Map<String, Object> join(JsonObject r, Door.Visit visit) {
@@ -481,7 +486,7 @@ final class Lobby implements Door.Rooms {
             throw new Refusal(403, "code", "That code is not right");
         }
         String theirs = text(r, "version", 16);
-        if (!theirs.isEmpty() && !theirs.equals(String.valueOf(VERSION)))
+        if (!compatible(theirs, text(r, "release", 32)))
             throw new Refusal(403, "version", "You and the host have different versions of the game");
         if (playing()) throw new Refusal(403, "started", "The game has already started");
         String name = Match.clean(text(r, "name", 100));
