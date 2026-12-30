@@ -66,6 +66,9 @@ From the Git checkout, with Forge configured, run `game/pack/build.sh --download
 | Action | Control |
 | --- | --- |
 | Play a highlighted card | Click or drag from hand |
+| Inspect a hand card | Hover and hold Alt or Z |
+| Pin a card / close the reader | X / X or Esc |
+| Browse a pinned hand card / inspect an attacker | Left and right arrows / hover its combat row |
 | Block | Choose an attacker in the list, then a legal blocker on your mat |
 | Accept the green action | Space |
 | Focus your mat or another seat | F2 or F3–F5 |

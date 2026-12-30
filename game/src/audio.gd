@@ -5,9 +5,9 @@ extends Node
 signal changed  ## another song, another list or another setting
 
 const CHOICES := [["all", "All songs"], ["shipped", "The game's songs"], ["own", "My own songs"], ["fire", "Only the fireplace"], ["silence", "No music, no fireplace"]]
-const SOUNDS := ["turn", "your_turn", "win", "lose", "card", "click", "attack", "block", "damage", "death", "commander", "spell", "join","tap","response","trigger","arrive","lift","gain"]
+const SOUNDS := ["turn", "your_turn", "win", "lose", "card", "click", "attack", "block", "damage", "death", "commander", "spell", "join","tap","response","trigger","arrive","lift","gain","incoming","heavy","page"]
 const IMPORTANT := ["turn", "your_turn", "win", "lose", "commander"]  # the music steps back for these
-const VARY := {card = 0.08, attack = 0.06, damage = 0.06, death = 0.04, spell = 0.04}  # so that repeats do not tire
+const VARY := {card = 0.08, page = 0.045, heavy = 0.04, attack = 0.06, damage = 0.06, death = 0.04, spell = 0.04}  # so that repeats do not tire
 const FOLDER := "user://music"
 const SHIPPED := "res://music/songs.json"
 const FADE := 5.0  # seconds from one song into the next
@@ -70,7 +70,7 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		p.stream = _asset(name)
 		p.max_polyphony = 1 if name in ["spell","trigger","response","commander","card"] else 2
-		p.bus = "Alerts" if name in ["response","your_turn","join"] else "Sounds"
+		p.bus = "Alerts" if name in ["response","your_turn","join","incoming"] else "Sounds"
 		add_child(p)
 		_sounds[name] = p
 	_fire.stream = _asset("fireplace")
@@ -121,7 +121,7 @@ func _process(delta: float) -> void:
 func play(name: String) -> void:
 	var p: AudioStreamPlayer = _sounds.get(name)
 	var now := Time.get_ticks_msec() / 1000.0
-	if p == null or p.stream == null or now - _last.get(name, -2.0) < {"attack":0.55,"block":0.42,"damage":0.22,"card":0.25,"tap":0.18,"spell":0.4,"trigger":0.85,"commander":1.3,"response":1.2}.get(name,GAP): return
+	if p == null or p.stream == null or now - _last.get(name, -2.0) < {"incoming":0.85,"heavy":0.38,"page":0.13,"attack":0.55,"block":0.42,"damage":0.22,"card":0.25,"tap":0.18,"spell":0.4,"trigger":0.85,"commander":1.3,"response":1.2}.get(name,GAP): return
 	_last[name] = now
 	if OS.has_environment("ATELIER_MATCH"): print("CUE ",now," ",name)
 	var by: float = VARY.get(name, 0.0)
@@ -239,7 +239,7 @@ func settings_panel() -> Control:
 # --- Finding songs ---
 
 func _asset(name: String) -> AudioStream:
-	if name in ["block","tap","trigger","response","lift","gain","arrive"]: return _foley(name)
+	if name in ["incoming","heavy","page","block","tap","trigger","response","lift","gain","arrive"]: return _foley(name)
 	for end in [".ogg", ".wav"]:
 		if ResourceLoader.exists("res://assets/" + name + end): return load("res://assets/" + name + end)
 	if name == "win": return _foley("gain")
@@ -553,7 +553,7 @@ class Page extends VBoxContainer:
 # Short, non-musical Foley transients. The response alert has its own bus and
 # stays centered. No audio files or network access are required for these cues.
 static func _foley(key: String) -> AudioStreamWAV:
-	var spec: Array = {"block":[0.33,216.,0.16],"response":[0.48,830.,0.19],"tap":[0.115,265.,0.15],"trigger":[0.24,595.,0.085],"arrive":[0.19,133.,0.135],"lift":[0.32,377.,0.1],"gain":[0.29,719.,0.1]}[key]
+	var spec: Array = {"incoming":[0.40,340.,0.17],"heavy":[0.48,92.,0.34],"page":[0.105,325.,0.12],"block":[0.33,216.,0.16],"response":[0.48,830.,0.19],"tap":[0.115,265.,0.15],"trigger":[0.24,595.,0.085],"arrive":[0.19,133.,0.135],"lift":[0.32,377.,0.1],"gain":[0.29,719.,0.1]}[key]
 	var wav := AudioStreamWAV.new()
 	wav.mix_rate = 24000
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
@@ -572,6 +572,15 @@ static func _foley(key: String) -> AudioStreamWAV:
 		var v := sin(phase)+0.27*sin(2.78*phase)*exp(-4*x)+0.12*sin(4.21*phase)
 		if key in ["tap","arrive"]:
 			v = 2.6*smooth+0.82*sin(phase*(1.1-0.25*x))+noise*exp(-19*x)
+		elif key=="heavy":
+			# Fast transient, descending thump and a short tail of grit.
+			v = 0.98*sin(phase*(1.36-0.52*x)) + 1.65*smooth*exp(-8*x) + 0.55*noise*exp(-65*x)
+		elif key=="incoming":
+			# An approaching blade with a second, softer scrape.
+			var gust := exp(-pow((x-0.24)/0.14,2.0))
+			v = 2.0*gust*(smooth*3.4+0.67*sin(phase*(0.65+1.45*x))) + 0.48*sin(phase*2.2)
+		elif key=="page":
+			v = (noise-smooth)*sin(PI*minf(1.0,x*2.8))*1.7 + smooth*1.6
 		elif key=="block":
 			# A short wooden knock with a metallic tail, distinct from the attack sweep.
 			v = (sin(phase)+smooth*2.4)*exp(-9*x)+0.58*sin(phase*4.12)+0.24*sin(phase*6.81)

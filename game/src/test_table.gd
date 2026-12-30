@@ -156,6 +156,30 @@ func _hand_inspection() -> void:
 		ok(not preview.visible, "Leaving the hand dismisses the card")
 		_inspect_key(key,false)
 		preview._process(0.01)
+	table.hover = a.h
+	var key_event := InputEventKey.new()
+	key_event.pressed = true
+	key_event.keycode = KEY_X
+	hud._unhandled_key_input(key_event)
+	ok(hud.reader.pinned and hud.reader.shown.get("h")==a.h,"X pins your hovered card")
+	hud.reader._rules = true
+	hud.reader.step(-1)
+	ok(hud.reader.shown.get("h")==b.h and hud.reader._rules,"Browse right and keep rules visible")
+	hud.reader.step(-1)
+	ok(hud.reader.shown.get("h")==b.h and hud.reader._newer.disabled,"Hand navigation ends at the last card")
+	hud.reader.step(1)
+	ok(hud.reader.shown.get("h")==a.h and hud.reader._older.disabled,"Browse back to first card")
+	hud._unhandled_key_input(key_event)
+	ok(hud.reader.shown.is_empty(),"X closes the pinned card")
+	hud.reader.inspect(b.h)
+	Forge.cards.erase(b.h)
+	hud.reader.receive({})
+	ok(hud.reader.shown.is_empty(),"Dismiss card when it leaves the hand")
+	var hidden := card(1,"hand")
+	Forge.cards[hidden.h] = hidden
+	hud.reader.inspect(hidden.h)
+	ok(hud.reader.shown.is_empty() and hud.reader.history.is_empty(),"Inspection neither exposes other hands nor adds history")
+	table.hover = ""
 	hud.queue_free()
 
 
@@ -218,6 +242,22 @@ func _combat_checks() -> void:
 	ok(table._links.size()==4,"Two attacks and two block arrows")
 	table._combat_impact()
 	ok(table.nodes[a.h]._kick.length()<=0.83,"Blocked attacker stops short")
+	var attackers := [a,b,guard,card(2,"battlefield","creature",{attacks="1",pt="12/12"}),
+		card(2,"battlefield","creature",{attacks="0",pt="6/6"}),
+		card(2,"battlefield","creature",{attacks="0",pt="-2/3"}),
+		card(2,"battlefield","creature",{attacks="0",defenderCard=guard.h,pt="10/10"})]
+	game(attackers)
+	var incoming := Table.Combat.incoming(Table.Combat.lanes(Forge.cards))
+	ok(incoming.count==2 and incoming.power==6 and not incoming.unknown,"Incoming power excludes blocked creatures, other players and defender cards")
+	attackers[4].pt = "*/6"
+	ok(Table.Combat.incoming(Table.Combat.lanes(Forge.cards)).unknown,"Do not guess variable power")
+	for name in ["incoming","heavy","page"]:
+		var clip := Audio._foley(name)
+		var samples := clip.data
+		var peak := 0
+		for i in range(0,samples.size(),2):
+			peak = maxi(peak,absi(samples.decode_s16(i)))
+		ok(peak>100 and peak<32767 and clip.get_length()<0.55,"Non-silent unclipped cue "+name)
 	var cue := Audio._foley("block")
 	ok(cue.get_length()>0.2 and cue.get_length()<0.5,"Block cue duration")
 

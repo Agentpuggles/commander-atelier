@@ -1,10 +1,10 @@
 extends ColorRect
 ## The menu inside a game, the help, and the question before giving up. Your game goes on behind it.
 
-const KEYS := [["I / V","Last play / reader and view settings"], ["F2 – F5 / Home","Focus a player’s mat / see all four"], ["Space", "The green button: next, OK, let it happen"], ["Backspace", "The red button: cancel, no"], ["T", "End your turn, or skip somebody else's"],
+const KEYS := [["X", "Pin a hovered card or close it. ← / → browse your hand."], ["I / V","Last play / reader and view settings"], ["F2 – F5 / Home","Focus a player’s mat / see all four"], ["Space", "The green button: next, OK, let it happen"], ["Backspace", "The red button: cancel, no"], ["T", "End your turn, or skip somebody else's"],
 	["1 to 9", "Take that choice from the list"], ["P", "Pause the computer players, and go on"], ["L", "What happened so far"], ["C", "Say something to your friends"],
 	["R", "Tidy up your cards"], ["Q, E", "Turn a card while you drag it"], ["F", "Hold it to see the other side of a card"], ["Esc", "Close, or this menu"]]
-const MOUSE := ["Point at a card to read it. Hold Alt to see it really large.", "A mint glow means: you can use this now. Click it, or drag it to the table.",
+const MOUSE := ["Point at a card to read it. Hold Alt or Z to enlarge it. Press X to keep it open.", "A mint glow means: you can use this now. Click it, or drag it to the table.",
 	"Your cards can be moved about on the table as you like. Forge decides the rules, so that changes nothing in the game.",
 	"Wheel to zoom. Right-drag or WASD to pan. Middle-drag or Shift + right-drag to rotate and tilt.", "Point at a player's plate to read everything about them. Click it for their graveyard and exile."]
 const SPEEDS := [["Slow", 1500], ["Normal", 700], ["Quick", 300], ["At once", 0]]

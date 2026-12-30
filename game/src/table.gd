@@ -523,7 +523,9 @@ func _happened(s: Dictionary) -> void:
 		if _life[seat] != null and now != _life[seat]:
 			var by: int = now - _life[seat]
 			# Life changes appear once, beside the corresponding HUD plate.
-			if not reduced: _hurt[seat] = 1.0 if by > 0 else -1.0
+			if not reduced:
+				_hurt[seat] = 1.0 if by > 0 else -1.0
+				fx.life_change(player_at(seat), by)
 		_life[seat] = now
 	var active := int(s.get("active", -1))
 	if active != _active:
@@ -541,11 +543,19 @@ func _happened(s: Dictionary) -> void:
 func _combat_impact() -> void:
 	var guarded := {}
 	for node in nodes.values():
-		for h in Combat.blocking(node.info):
+		var assignments := Combat.blocking(node.info)
+		for h in assignments:
 			if nodes.has(h):
 				guarded[h] = node
 				if node.visible and not node.held:
-					node.lunge((nodes[h].goal.origin-node.goal.origin).limit_length(0.42))
+					var reach: Vector3 = (nodes[h].goal.origin-node.goal.origin).limit_length(0.42)
+					node.lunge(reach)
+					if h == assignments.front():
+						# Emit at the crest of the lunge. Capture positions only, as cards may die.
+						var contact: Vector3 = node.goal.origin + reach + Vector3.UP*0.55
+						var fight := Forge.game
+						create_tween().tween_interval(0.14).finished.connect(func():
+							if playing and not reduced and Forge.game==fight: fx.clash(contact))
 	for h in nodes:
 		var attacker: Card = nodes[h]
 		var c := attacker.info
@@ -556,8 +566,6 @@ func _combat_impact() -> void:
 		var direction := point-attacker.goal.origin
 		var travel := direction.limit_length(0.82 if guarded.has(h) else 1.35)
 		attacker.lunge(travel)
-		if guarded.has(h) and target.visible:
-			fx.ring(point+Vector3.UP*0.16,Color("86c7ff"),1.35,0.32)
 
 
 func _defender(c: Dictionary):

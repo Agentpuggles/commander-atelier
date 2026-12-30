@@ -5,6 +5,8 @@ var _key := ""
 var _scroll := ScrollContainer.new()
 var _list := VBoxContainer.new()
 var _title := UI.label("",16,UI.GOLD)
+var _has_incoming := false
+var _incoming := UI.label("",15,Color("ffb28b"))
 var _hud
 var _active := false
 
@@ -26,8 +28,19 @@ static func lanes(cards: Dictionary) -> Array:
 		var target := str(c.attacks)
 		if c.has("defenderCard"): target = Words.card_name(c.defenderCard)
 		elif target.is_valid_int(): target = Words.name_of(int(target))
-		rows.append({h=c.h,name=c.name,pt=c.get("pt",""),toward=target,guards=guards.get(c.h,[]),seat=int(c.seat)})
+		rows.append({at_you=not c.has("defenderCard") and str(c.attacks)=="0",h=c.h,name=c.name,pt=c.get("pt",""),toward=target,guards=guards.get(c.h,[]),seat=int(c.seat)})
 	return rows
+
+
+static func incoming(rows: Array) -> Dictionary:
+	var summary := {count=0,power=0,unknown=false}
+	for row in rows:
+		if not row.at_you or not row.guards.is_empty(): continue
+		summary.count += 1
+		var value := str(row.pt).get_slice("/",0)
+		if value.is_valid_int(): summary.power += maxi(0,int(value))
+		else: summary.unknown = true
+	return summary
 
 
 func _init(hud) -> void:
@@ -37,6 +50,8 @@ func _init(hud) -> void:
 	var v := VBoxContainer.new()
 	add_child(v)
 	v.add_child(_title)
+	v.add_child(_incoming)
+	_incoming.tooltip_text = "Power of creatures attacking you without an assigned blocker. Actual damage can differ due to abilities, trample or prevention."
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.custom_minimum_size.x = 268
 	v.add_child(_scroll)
@@ -48,6 +63,7 @@ func update_fight(s: Dictionary,p: Dictionary) -> void:
 	var rows := lanes(Forge.cards) if not s.get("over",false) else []
 	_active = not rows.is_empty()
 	if not _active:
+		if visible and _list.get_global_rect().has_point(get_global_mouse_position()): _hud.show_large("")
 		visible = false
 		_key = ""
 		return
@@ -57,6 +73,15 @@ func update_fight(s: Dictionary,p: Dictionary) -> void:
 	if key == _key: return
 	_key = key
 	var scroll_at := _scroll.scroll_vertical
+	var open := incoming(rows)
+	_has_incoming = rows.any(func(r): return r.at_you)
+	_incoming.text = "At you  ·  %s unblocked power" % ("?" if open.unknown else str(open.power))
+	if open.count==0:
+		_incoming.text = "At you  ·  All attackers blocked"
+	_incoming.add_theme_color_override("font_color",Color("ffb28b") if open.count else Color("8ed6ff"))
+	# Keep the player's attackers together without reordering them as blocks are assigned.
+	rows = rows.filter(func(r): return r.at_you) + rows.filter(func(r): return not r.at_you)
+	if _list.get_global_rect().has_point(get_global_mouse_position()): _hud.show_large("")
 	UI.empty(_list)
 	var guarded := rows.filter(func(row): return not row.guards.is_empty()).size()
 	_title.text = "%d attacking   ·   %d blocked" % [rows.size(),guarded]
@@ -75,6 +100,10 @@ func update_fight(s: Dictionary,p: Dictionary) -> void:
 		var defender := "→ " + str(row.toward)
 		if not row.guards.is_empty(): defender += "  ·  Blocked by " + ", ".join(row.guards)
 		b.text = "%s   %s\n%s" % [row.pt,row.name,defender]
+		b.mouse_entered.connect(func():
+			if Forge.cards.has(h): _hud.show_large(h))
+		b.mouse_exited.connect(func():
+			if _hud.large._want==h: _hud.show_large(""))
 		b.tooltip_text = "%s attacks %s\n%s\n%s" % [row.name,row.toward,"Unblocked" if row.guards.is_empty() else "Blocked by " + ", ".join(row.guards),"Select this attacker, then choose a blocker" if choosing else "Click to inspect"]
 		_list.add_child(b)
 	_scroll.set_deferred("scroll_vertical",scroll_at)
@@ -83,6 +112,8 @@ func update_fight(s: Dictionary,p: Dictionary) -> void:
 func place_at(right: float,top: float,bottom: float,clear: bool) -> void:
 	visible = _active and clear and bottom-top>114
 	if not visible: return
-	_scroll.custom_minimum_size.y = minf(bottom-top-52, minf(272,_list.get_combined_minimum_size().y))
+	_incoming.visible = _has_incoming and bottom-top>145
+	var extra := _incoming.get_combined_minimum_size().y + 6 if _incoming.visible else 0.0
+	_scroll.custom_minimum_size.y = minf(bottom-top-52-extra, minf(272,_list.get_combined_minimum_size().y))
 	reset_size()
 	position = Vector2(right-size.x,top)

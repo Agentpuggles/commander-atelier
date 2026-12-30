@@ -37,6 +37,7 @@ func _ready() -> void:
 	add_child(table)
 	hud.table = table
 	add_child(hud)
+	hud.reader.inspected.connect(func(): audio.play("page"))
 	add_child(menu)
 	menu.settings_page(audio.settings_panel())
 	_make_band()
@@ -220,18 +221,20 @@ func _on_change(update: Dictionary) -> void:
 func _sound(name: String) -> void:
 	var now := Time.get_ticks_msec()
 	_sounded = _sounded.filter(func(t): return now - t < 1000)
-	if _sounded.size() < (3 if _calm or hud.pace == 0 else 8) or name in ["your_turn", "win", "lose","response","attack","block","damage"]:
+	if _sounded.size() < (3 if _calm or hud.pace == 0 else 8) or name in ["your_turn", "win", "lose","response","incoming","heavy","attack","block","damage"]:
 		_sounded.append(now)
 		audio.play(name)
 
 
 func _listen(s: Dictionary) -> void:
-	var new := {zones = {}, stack = {}, tapped = {}, asks = Forge.prompt().get("kind","wait")!="wait", life = s.players.map(func(p): return int(p.life)), active = int(s.active), over = s.over, attack = false, block = false, turn = s.turn, hits = {}}
+	var new := {zones = {}, stack = {}, tapped = {}, asks = Forge.prompt().get("kind","wait")!="wait", life = s.players.map(func(p): return int(p.life)), active = int(s.active), over = s.over, attack = false, incoming = false, block = false, turn = s.turn, hits = {}}
 	for h in Forge.cards:
 		var c: Dictionary = Forge.cards[h]
 		new.zones[h] = c.zone
 		if c.get("tapped",false): new.tapped[h]=true
-		if c.has("attacks"): new.attack = true
+		if c.has("attacks"):
+			new.attack = true
+			if not c.has("defenderCard") and str(c.attacks)=="0": new.incoming = true
 		if c.has("blocks"): new.block = true
 		if c.has("dmg"): new.hits[h] = int(c.dmg)
 	for item in s.get("stack", []):
@@ -254,18 +257,20 @@ func _listen(s: Dictionary) -> void:
 		if was == "battlefield" and new.zones[h] == "graveyard" and c.get("kind", "") == "creature": heard.death = true
 	for k in new.stack:
 		if not old.stack.has(k): heard["spell" if new.stack[k] else "trigger"] = true
-	if new.attack and (not old.attack or old.turn != new.turn): heard.attack = true
+	if new.incoming and (not old.incoming or old.turn != new.turn): heard.incoming = true
+	elif new.attack and (not old.attack or old.turn != new.turn): heard.attack = true
 	if new.block and (not old.block or old.turn != new.turn): heard.block = true
 	for h in new.hits:
 		if new.hits[h] > old.hits.get(h,0): heard.damage = true
 	for i in 4:
-		if new.life[i] < old.life[i]: heard.damage = true
+		if old.life[i]-new.life[i] >= Fx.HEAVY_LOSS: heard.heavy = true
+		elif new.life[i] < old.life[i]: heard.damage = true
 		elif new.life[i]>old.life[i]: heard.gain = true
 	if new.asks and not old.asks and new.active>0 and not s.over: _sound("response")
 	if new.active == 0 and old.active != 0 and not s.over: heard.your_turn = true
 	if s.over and not old.over:
 		heard = {"win" if str(s.get("winner", "")) == str(s.players[0].name) else "lose": true}
-	for name in ["win","lose","your_turn","block","attack","commander","death","damage","spell","trigger","gain","lift","arrive","tap","card"]:
+	for name in ["win","lose","your_turn","heavy","incoming","block","attack","commander","death","damage","spell","trigger","gain","lift","arrive","tap","card"]:
 		if heard.has(name):
 			_sound(name)
 			break

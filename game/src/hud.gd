@@ -680,6 +680,16 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if _choice.looking and event.keycode in [KEY_SPACE,KEY_ENTER,KEY_KP_ENTER,KEY_T]: return
+	if event.keycode == KEY_X and not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed):
+		if sheet.visible or _choice.visible or feed.open or end.panel.visible or get_viewport().gui_get_focus_owner() is LineEdit: return
+		if reader.shown.get("kind","")=="inspect":
+			reader.dismiss()
+		elif table and table.hover!="" and table._doing=="":
+			reader.inspect(table.hover)
+			large.want("")
+		else: return
+		get_viewport().set_input_as_handled()
+		return
 	if reader.visible and reader.pinned and event.keycode in [KEY_LEFT,KEY_RIGHT]:
 		reader.step(1 if event.keycode==KEY_LEFT else -1)
 		get_viewport().set_input_as_handled()

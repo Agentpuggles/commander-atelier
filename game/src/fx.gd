@@ -3,6 +3,7 @@ extends Node3D
 ## Short lights and numbers over the table. They only decorate: nothing waits for them, and too many are left out.
 
 const MOST := 14
+const HEAVY_LOSS := 6
 static var BURST: Shader = preload("res://src/burst.gdshader")
 static var DISSOLVE: Shader = preload("res://src/dissolve.gdshader")
 static var ARROW: Shader = preload("res://src/arrow.gdshader")
@@ -28,7 +29,7 @@ func _show(node: Node3D, seconds: float, step: Callable) -> void:
 
 
 ## Light that runs outwards from a place on the table.
-func ring(at: Vector3, color: Color, size := 4.0, seconds := 0.45, rays := 0.0) -> void:
+func ring(at: Vector3, color: Color, size := 4.0, seconds := 0.45, rays := 0.0, elevation := 0.03) -> void:
 	if not _room():
 		return
 	var n := MeshInstance3D.new()
@@ -41,9 +42,25 @@ func ring(at: Vector3, color: Color, size := 4.0, seconds := 0.45, rays := 0.0) 
 	m.set_shader_parameter("color", color)
 	m.set_shader_parameter("rays", rays)
 	n.material_override = m
-	n.position = Vector3(at.x, 0.03, at.z)
+	n.position = Vector3(at.x, elevation, at.z)
 	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_show(n, seconds, func(v): m.set_shader_parameter("t", v))
+
+
+## One pulse per affected life dial, even when an army hits at once.
+func life_change(at: Vector3, delta: int) -> void:
+	if not _room() or delta == 0: return
+	if delta > 0:
+		ring(at, Color("66edc2ac"), 3.8, 0.52, 0.24, at.y)
+	elif delta <= -HEAVY_LOSS:
+		ring(at, Color("ff823ace"), 5.4, 0.48, 0.85, at.y)
+		sparks(at, Color("ffae58"), 12)
+
+
+func clash(at: Vector3) -> void:
+	if not _room(): return
+	ring(at, Color("87daff"), 3.0, 0.32, 0.62, at.y)
+	sparks(at, Color("b1eaff"), 7)
 
 
 ## A commander comes to the table.

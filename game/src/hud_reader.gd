@@ -1,6 +1,7 @@
 extends PanelContainer
 ## Per-seat history. Never infer a face from an old handle or from another player's hand.
 const Words := preload("res://src/hud_words.gd")
+signal inspected
 var hud
 var history: Array = []
 var shown := {}
@@ -92,7 +93,38 @@ func pin(on: bool) -> void:
 	_pin.text = "Unpin" if pinned else "Pin"
 	if not on: delay = INF if duration < 0 else maxf(2,duration)
 
+func _hand_handles() -> Array:
+	# Forge supplies our hand in the same order used by Table._place_hand.
+	var result := []
+	for c in Forge.cards.values():
+		if c.get("zone")=="hand" and int(c.get("seat",-1))==0: result.append(c.h)
+	return result
+
+
+func inspect(h: String) -> void:
+	var c: Dictionary = Forge.cards.get(h,{})
+	if c.is_empty() or c.get("down",false): return
+	var hand: bool = c.zone=="hand" and int(c.seat)==0
+	if not hand and c.zone not in ["battlefield","command","graveyard","exile"]: return
+	open_event({kind="inspect",h=h,seat=c.seat,card=c,hand=hand},true)
+	inspected.emit()
+
+
 func step(by: int) -> void:
+	if shown.get("hand",false):
+		var cards := _hand_handles()
+		var index := cards.find(shown.h)
+		if index<0:
+			dismiss()
+			return
+		var next := index-by # left arrow is +1 for the reverse-chronological play log
+		if next>=0 and next<cards.size():
+			var rules := _rules
+			inspect(cards[next])
+			if rules:
+				_rules = true
+				_refresh()
+		return
 	if history.is_empty(): return
 	var i := history.find(shown)
 	open_event(history[clampi(i + by,0,history.size()-1)],true)
@@ -156,6 +188,7 @@ func receive(update: Dictionary) -> void:
 		# Filtering happens only after history recording, including for basic lands.
 		var rank := _priority(e)
 		if rank > 0 and (candidate.is_empty() or rank >= _priority(candidate)): candidate=e
+	if shown.get("hand",false) and shown.h not in _hand_handles(): dismiss()
 	if not shown.is_empty(): _caption()
 	if s.over:
 		dismiss()
@@ -199,6 +232,14 @@ func _caption() -> void:
 	_edge.border_color = hud.seat_color(seat).lerp(Color.WHITE,0.25)
 	_meta.add_theme_color_override("font_color",Color("ffab71") if shown.get("personal",false) and seat>0 else _edge.border_color)
 	var i := history.find(shown)
+	if shown.get("hand",false):
+		var cards := _hand_handles()
+		var index := cards.find(shown.h)
+		_meta.text = "Your hand   •   %d of %d    /    ←  →  browse" % [index+1,cards.size()]
+		_meta.tooltip_text = "X or Esc closes inspection. Arrow keys never play a card."
+		_older.disabled = index<=0
+		_newer.disabled = index<0 or index>=cards.size()-1
+		return
 	_older.disabled = i>=history.size()-1 or history.is_empty()
 	_newer.disabled = i<=0
 
