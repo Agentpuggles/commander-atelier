@@ -62,7 +62,7 @@ func setup(owner_menu, nav: Control) -> void:
 	button = UI.button("v%s  ·  Check for updates" % Forge.release_version(),func(): check(true))
 	button.add_theme_font_size_override("font_size",15)
 	nav.add_child(button)
-	if stage!="" and not OS.has_environment("VC_TEST") and not OS.has_environment("VC_LOBBY"):
+	if (stage!="" or OS.get_name()=="Windows") and not OS.has_environment("VC_TEST") and not OS.has_environment("VC_LOBBY"):
 		Forge.ready_to_play.connect(check.bind(false),CONNECT_ONE_SHOT)
 
 

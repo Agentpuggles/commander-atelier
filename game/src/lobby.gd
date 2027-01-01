@@ -531,7 +531,7 @@ func _copy_invite() -> void:
 func _explain() -> void:
 	var tcp := _way_now() == "tcp"
 	var text := "playit.gg gives your game an address on the internet, without changes to your router. An account is needed only by you, not by your friends.\n\n" \
-		+ "1.  Install playit (Linux: packages.playit.gg) and start it. It shows a link: open it and sign in, so that playit knows this computer.\n" \
+		+ "1.  Install playit (playit.gg/download) and start it. It shows a link: open it and sign in, so that playit knows this computer.\n" \
 		+ "2.  On the website choose Tunnels, then New Tunnel. Take %s. Port your program uses: %d.\n" % ["Custom TCP (needs Premium)" if tcp else "Custom UDP", Forge.door()] \
 		+ "3.  In the tunnel's Origin Configuration the Local IP is 127.0.0.1 and Proxy Protocol is None.\n" \
 		+ "4.  Copy the address of the tunnel into the field here. It stays the same next time.\n\n" \

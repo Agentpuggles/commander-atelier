@@ -84,11 +84,19 @@ func _begin() -> void:
 		return
 	port = finder.get_local_port()
 	finder.stop()
+	var windows := OS.get_name() == "Windows"
 	var script := OS.get_environment("VC_START")
 	if script == "":
-		script = ProjectSettings.globalize_path("res://forge.sh")
+		script = ProjectSettings.globalize_path("res://forge.cmd" if windows else "res://forge.sh")
+		# An exported game cannot run a file from inside its pack: on Windows it lies beside the program.
+		if windows and not OS.has_feature("editor"):
+			script = OS.get_executable_path().get_base_dir().path_join("forge.cmd")
 	OS.set_environment("ATELIER_VERSION",release_version())
-	pid = OS.create_process("/bin/sh", [script, data, str(port), str(OS.get_process_id())])
+	var args := [script, data, str(port), str(OS.get_process_id())]
+	if windows:
+		pid = OS.create_process("cmd.exe", ["/d", "/c", "call"] + args)
+	else:
+		pid = OS.create_process("/bin/sh", args)
 	if pid < 0:
 		failed.emit("Forge could not be started.")
 		return
