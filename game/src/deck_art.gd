@@ -13,6 +13,7 @@ static func painting(shade := 0) -> TextureRect:
 	var m := ShaderMaterial.new()
 	m.shader = SHADER
 	m.set_shader_parameter("shade", shade)
+	m.set_shader_parameter("zoom", 1.0)  # unset, it cannot be tweened
 	r.material = m
 	r.resized.connect(func(): m.set_shader_parameter("size", r.size))
 	r.modulate.a = 0.0

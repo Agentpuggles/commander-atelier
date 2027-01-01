@@ -468,7 +468,19 @@ final class Match {
     /** Forge tells this on its own thread each time a player gets priority. */
     @Subscribe
     public void on(GameEventPlayerPriority event) {
+        forgetDeparted(match.getGame());
         if (!restoring) takeOut();
+    }
+
+    /**
+     * Drops commander damage dealt by the commanders of players who are out. Forge cannot copy a game that still
+     * holds it, and the AI then stops looking ahead for the rest of the game. What the table shows stays.
+     */
+    static void forgetDeparted(forge.game.Game game) {
+        var in = game.getPlayers();
+        for (Player p : in)
+            for (var it = p.getCommanderDamage().iterator(); it.hasNext(); )
+                if (!in.contains(it.next().getKey().getOwner())) it.remove();
     }
 
     private void takeOut() {

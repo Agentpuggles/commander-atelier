@@ -28,6 +28,8 @@ final class Lists {
     private static final Pattern HEADER = Pattern.compile("^(?://\\s*|#+\\s*|\\[)?\\s*(commanders?|companion|deck|main(?:board|deck)?"
             + "|side(?:board)?|maybe(?:board)?|considering|tokens?|about|attractions|stickers)\\s*(?:\\(\\d+\\))?\\]?\\s*:?\\s*$", Pattern.CASE_INSENSITIVE);
     private static final Pattern COUNTED = Pattern.compile("^(?:(?:SB|MB|CM)\\s*:\\s*)?\\d{1,2}x?\\s+\\S.*", Pattern.CASE_INSENSITIVE);
+    /** The ways a line says "this one is the commander". */
+    private static final Pattern MARKED = Pattern.compile("\\*(?:CMDR|Commander)\\*|\\(\\s*(?:CMDR|Commander)\\s*\\)", Pattern.CASE_INSENSITIVE);
     private static final Pattern CATEGORY = Pattern.compile("\\s\\[([^\\]]*)\\]\\s*$");
 
     private final DeckRecognizer reader = new DeckRecognizer();
@@ -39,7 +41,8 @@ final class Lists {
     private String title;
 
     static Result read(String text, String name, String commander) {
-        return new Lists().run(text == null ? "" : text, name, commander == null ? "" : commander.trim());
+        // The word itself, typed in the Commander box, names nobody.
+        return new Lists().run(text == null ? "" : text, name, commander == null || commander.trim().equalsIgnoreCase("commander") ? "" : commander.trim());
     }
 
     private Result run(String text, String name, String commander) {
@@ -167,9 +170,9 @@ final class Lists {
 
             String into = section;
             String upper = line.toUpperCase();
-            if (upper.contains("*CMDR*") || upper.contains("#!COMMANDER") || upper.startsWith("CM:")) into = "command";
+            if (MARKED.matcher(line).find() || upper.contains("#!COMMANDER") || upper.startsWith("CM:")) into = "command";
             else if (upper.startsWith("SB:")) into = "side";
-            line = line.replaceFirst("(?i)^(SB|MB|CM)\\s*:\\s*", "").replaceAll("(?i)\\*CMDR\\*", "").replaceAll("\\s\\^[^^]*\\^", "").replaceFirst("\\s#.*$", "").trim();
+            line = MARKED.matcher(line).replaceAll("").replaceFirst("(?i)^(SB|MB|CM)\\s*:\\s*", "").replaceAll("\\s\\^[^^]*\\^", "").replaceFirst("\\s#.*$", "").trim();
             Matcher category = CATEGORY.matcher(line);
             if (category.find()) {
                 String c = category.group(1).toLowerCase();
