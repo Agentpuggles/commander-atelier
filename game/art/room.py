@@ -68,26 +68,26 @@ def outline(w, h, r, steps=10):
         out += [(cx + r * math.cos(math.radians(a0 + 90 * i / steps)), cy + r * math.sin(math.radians(a0 + 90 * i / steps))) for i in range(steps + 1)]
     return out
 
-# ---- The table: half its cloth is 16.9 x 8.2, the same as TX and TZ in table.gd ----
-TX, TZ = 16.9, 8.2
+# ---- The table: half its top is TX x TZ, the same as in table.gd ----
+TX, TZ = 26.30, 16.48
 bm = bmesh.new(); uv = bm.loops.layers.uv.verify()
-f = bm.faces.new([bm.verts.new((x, y, 0)) for x, y in outline(TX, TZ, 1.6)])
+f = bm.faces.new([bm.verts.new((x, y, 0)) for x, y in outline(TX, TZ, 2.6)])
 for lo in f.loops: lo[uv].uv = (lo.vert.co.x / 7, lo.vert.co.y / 7)
 add("Felt", bm, FELT, keep_uv=True)
 def band(name, steps, mat, tile=16):
-    bm = bmesh.new(); rows = [[bm.verts.new((x, y, z)) for x, y in outline(TX + o, TZ + o, 1.6 + o)] for o, z in steps]
+    bm = bmesh.new(); rows = [[bm.verts.new((x, y, z)) for x, y in outline(TX + o, TZ + o, 2.6 + o)] for o, z in steps]
     for a, b in zip(rows, rows[1:]):
         for i in range(len(a)): bm.faces.new((a[i], a[(i + 1) % len(a)], b[(i + 1) % len(a)], b[i])).smooth = True
     return add(name, bm, mat, tile)
 band("Trim", [(-.05, 0), (-.05, .12), (.0, .2), (.12, .2), (.16, .1)], BRASS)
 band("Rim", [(.13, .1), (.2, .3), (.5, .48), (1.3, .5), (1.75, .36), (1.95, .05), (1.95, -.7), (1.7, -1.0), (1.4, -1.1), (1.2, -2.6), (.8, -2.7), (-3, -2.7)], WOOD)
 bm = bmesh.new()
-for x in (-13.5, 13.5):
-    for y in (-5.6, 5.6): lathe(bm, (x, y, -19), [(1.1, 0), (1.3, .6), (.75, 1.4), (.6, 3), (.95, 8), (1.25, 11), (.7, 12.4), (1.35, 13.2), (1.35, 16.6)])
+for x in (-22, 22):
+    for y in (-12.5, 12.5): lathe(bm, (x, y, -19), [(1.1, 0), (1.3, .6), (.75, 1.4), (.6, 3), (.95, 8), (1.25, 11), (.7, 12.4), (1.35, 13.2), (1.35, 16.6)])
 add("Legs", bm, WOOD, 12)
 
 # ---- Chairs of the three others: high backs with leather ----
-for i, (x, y, turn) in enumerate(((-26.5, 0, math.pi / 2), (0, 17.8, 0), (26.5, 0, -math.pi / 2))):
+for i, (x, y, turn) in enumerate(((-TX - 9.6, 0, math.pi / 2), (0, TZ + 9.6, 0), (TX + 9.6, 0, -math.pi / 2))):
     bm = bmesh.new()
     cube(bm, (0, 0, -8.2), (11, 10.5, 1.2)); cube(bm, (0, 0, -7.1), (10, 9.6, 1.4), 1)
     for sx in (-5, 5):

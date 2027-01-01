@@ -28,6 +28,8 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -52,6 +54,12 @@ final class Images {
 
     /** When a download failed. Every update names every card again, which must not mean trying again each time. */
     private final Map<String, Long> failed = new ConcurrentHashMap<>();
+
+    /** Tokens that were looked up, found or not. */
+    private final Set<String> asked = ConcurrentHashMap.newKeySet();
+
+    /** Goes up each time a token's picture is found, so that a game knows to name it. */
+    private volatile int found;
 
     private record Download(CompletableFuture<byte[]> done, AtomicBoolean started) {}
 
@@ -91,7 +99,7 @@ final class Images {
      * So the pictures are fetched here, kept on disk, and passed on.
      */
     private String local(String source, ExecutorService pool) {
-        String id = UUID.nameUUIDFromBytes(source.getBytes(StandardCharsets.UTF_8)).toString().replace("-", "");
+        String id = name(source);
         sources.put(id, source);
         Long since = failed.get(id);
         if (since != null && System.nanoTime() - since < 30_000_000_000L) return id;
@@ -156,18 +164,32 @@ final class Images {
 
     /** Looks up every card that is not known yet. A failure only means drawn cards are used. */
     void prepare(Collection<PaperCard> cards) {
-        var missing = new LinkedHashMap<String, PaperCard>();
-        for (PaperCard card : cards) {
-            String key = key(card);
-            if (!known.containsKey(key)) missing.put(key, card);
-        }
-        var keys = new ArrayList<>(missing.keySet());
+        look(cards.stream().map(Images::key).distinct().filter(k -> !known.containsKey(k)).toList());
+    }
+
+    /** The commanders' pictures by the id of the deck. They are only downloaded once somebody wants to see them. */
+    Map<String, List<String>> covers(Map<String, List<PaperCard>> decks) {
+        prepare(decks.values().stream().flatMap(List::stream).toList());
+        var out = new LinkedHashMap<String, List<String>>();
+        decks.forEach((id, cards) -> out.put(id, cards.stream().map(c -> known.get(key(c))).filter(Objects::nonNull).map(urls -> {
+            String name = name(urls.get(0));
+            sources.put(name, urls.get(0));
+            return base + "/img/" + name + ".jpg";
+        }).toList()));
+        return out;
+    }
+
+    private static String name(String source) {
+        return UUID.nameUUIDFromBytes(source.getBytes(StandardCharsets.UTF_8)).toString().replace("-", "");
+    }
+
+    private void look(List<String> keys) {
         try {
             for (int i = 0; i < keys.size(); i += 75) {
                 if (i > 0) Thread.sleep(200);
                 fetch(keys.subList(i, Math.min(i + 75, keys.size())));
             }
-            if (!keys.isEmpty()) {
+            if (!keys.isEmpty()) synchronized (known) {
                 Files.createDirectories(cache.getParent());
                 Files.writeString(cache, Json.GSON.toJson(known));
             }
@@ -223,9 +245,41 @@ final class Images {
                 return base + "/img/" + id + ".jpg";
             }
         }
+        if (imageKey != null && imageKey.startsWith(ImageKeys.TOKEN_PREFIX)) {
+            String token = token(imageKey);
+            List<String> urls = token == null ? null : known.get(token);
+            if (urls != null) {
+                String id = local(urls.get(0), wanted);
+                drawn.putIfAbsent(id, new String[] {name, type, text, pt});
+                return base + "/img/" + id + ".jpg";
+            }
+            // Which tokens a game will make is not known before. The game sends an update once it is found.
+            if (token != null && asked.add(token)) ahead.execute(() -> {
+                look(List.of(token));
+                // Only one thread may count at a time, or a find could be lost.
+                synchronized (asked) { if (known.containsKey(token)) found++; }
+            });
+        }
         String id = Integer.toHexString((name + "|" + type + "|" + text + "|" + pt).hashCode());
         drawn.putIfAbsent(id, new String[] {name, type, text, pt});
         return base + "/img/" + id + ".png";
+    }
+
+    /** Where a token is printed, in the same words as a card. Null when Forge does not say. */
+    private static String token(String imageKey) {
+        try {
+            var paper = ImageUtil.getPaperTokenFromImageKey(imageKey);
+            if (paper == null || paper.getCollectorNumber() == null || !paper.getCollectorNumber().matches("\\d+\\w?")) return null;
+            var edition = StaticData.instance().getEditions().get(paper.getEdition());
+            String set = edition == null ? null : edition.getTokensCode();
+            return set == null || set.isEmpty() ? null : set.toLowerCase() + "/" + paper.getCollectorNumber();
+        } catch (RuntimeException e) {
+            return null; // then it is drawn
+        }
+    }
+
+    int found() {
+        return found;
     }
 
     byte[] draw(String id) throws IOException {
@@ -233,24 +287,63 @@ final class Images {
         if (card == null) return null;
         var image = new BufferedImage(488, 680, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = image.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        g.setColor(new Color(24, 22, 20));
+        Color[] look = look(card[1]);
+        g.setColor(new Color(18, 16, 15));
         g.fillRect(0, 0, 488, 680);
-        g.setColor(new Color(222, 214, 196));
-        g.fillRoundRect(20, 20, 448, 640, 18, 18);
-        g.setColor(new Color(40, 34, 28));
-        int y = wrap(g, card[0], new Font(Font.SERIF, Font.BOLD, 34), 36, 62, 416);
-        y = wrap(g, card[1], new Font(Font.SERIF, Font.ITALIC, 25), 36, y + 8, 416);
-        g.drawLine(36, y - 12, 452, y - 12);
-        wrap(g, card[2], new Font(Font.SERIF, Font.PLAIN, 25), 36, y + 24, 416);
+        g.setPaint(new GradientPaint(0, 20, look[0].brighter(), 0, 660, look[0].darker()));
+        g.fillRoundRect(20, 20, 448, 640, 22, 22);
+        // A window in the colour of its kind, where a printed card has its picture.
+        g.setPaint(new RadialGradientPaint(244, 210, 250, new float[] {0f, 1f}, new Color[] {look[1], look[0].darker().darker()}));
+        g.fillRect(38, 92, 412, 262);
+        g.setColor(new Color(255, 255, 255, 38));
+        g.setClip(38, 92, 412, 262);
+        for (int i = 0; i < 6; i++) g.drawOval(204 - i * 34, 183 - i * 34, 80 + i * 68, 80 + i * 68);
+        g.setClip(null);
+        String letter = card[0].isEmpty() ? "?" : card[0].substring(0, 1).toUpperCase();
+        g.setFont(new Font(Font.SERIF, Font.BOLD, 190));
+        g.setColor(new Color(255, 255, 255, 120));
+        g.drawString(letter, 244 - g.getFontMetrics().stringWidth(letter) / 2, 288);
+        g.setColor(new Color(236, 229, 212));
+        g.fillRoundRect(32, 32, 424, 54, 14, 14);
+        g.fillRoundRect(32, 360, 424, 46, 14, 14);
+        g.fillRect(38, 412, 412, 234);
+        g.setColor(new Color(30, 25, 20));
+        fit(g, card[0], Font.BOLD, 32, 46, 70, 396);
+        fit(g, card[1], Font.PLAIN, 25, 46, 391, 396);
+        int size = card[2].length() > 260 ? 19 : card[2].length() > 150 ? 22 : 26;
+        wrap(g, card[2], new Font(Font.SERIF, Font.PLAIN, size), 50, 412 + size + 8, 388);
         if (!card[3].isEmpty()) {
-            g.setFont(new Font(Font.SERIF, Font.BOLD, 46));
-            g.drawString(card[3], 448 - g.getFontMetrics().stringWidth(card[3]), 640);
+            g.setFont(new Font(Font.SERIF, Font.BOLD, 40));
+            int wide = Math.max(92, g.getFontMetrics().stringWidth(card[3]) + 30);
+            g.setColor(look[0].darker());
+            g.fillRoundRect(462 - wide, 596, wide, 60, 18, 18);
+            g.setColor(new Color(236, 229, 212));
+            g.fillRoundRect(466 - wide, 600, wide - 8, 52, 14, 14);
+            g.setColor(new Color(30, 25, 20));
+            g.drawString(card[3], 462 - wide / 2 - g.getFontMetrics().stringWidth(card[3]) / 2, 641);
         }
         g.dispose();
         var out = new ByteArrayOutputStream();
         ImageIO.write(image, "png", out);
         return out.toByteArray();
+    }
+
+    /** Frame and light by the kind of card. */
+    private static Color[] look(String type) {
+        if (type.contains("Land")) return new Color[] {new Color(112, 88, 62), new Color(196, 160, 112)};
+        if (type.contains("Creature")) return new Color[] {new Color(78, 104, 78), new Color(158, 190, 142)};
+        if (type.contains("Artifact")) return new Color[] {new Color(104, 112, 122), new Color(190, 202, 212)};
+        if (type.contains("Enchantment")) return new Color[] {new Color(118, 88, 134), new Color(204, 170, 214)};
+        return new Color[] {new Color(74, 92, 128), new Color(150, 176, 214)};
+    }
+
+    /** One line, smaller when it is long. */
+    private static void fit(Graphics2D g, String text, int style, int size, int x, int y, int width) {
+        g.setFont(new Font(Font.SERIF, style, size));
+        while (size > 13 && g.getFontMetrics().stringWidth(text) > width) g.setFont(new Font(Font.SERIF, style, --size));
+        g.drawString(text, x, y);
     }
 
     private static int wrap(Graphics2D g, String text, Font font, int x, int y, int width) {
@@ -260,13 +353,13 @@ final class Images {
             var line = new StringBuilder();
             for (String word : paragraph.split(" ")) {
                 if (line.length() > 0 && metrics.stringWidth(line + " " + word) > width) {
-                    if (y < 600) g.drawString(line.toString(), x, y);
+                    if (y < 640) g.drawString(line.toString(), x, y);
                     y += metrics.getHeight();
                     line.setLength(0);
                 }
                 line.append(line.length() == 0 ? "" : " ").append(word);
             }
-            if (y < 600) g.drawString(line.toString(), x, y);
+            if (y < 640) g.drawString(line.toString(), x, y);
             y += metrics.getHeight();
         }
         return y;

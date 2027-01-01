@@ -11,7 +11,7 @@ var seat := 0
 var target := false
 var leads := {}            ## which commander -> its name, kept once seen
 var _delta_label: Label
-var _life := UI.label("40", 32, UI.GOLD)
+var _life := UI.label("40", 36, UI.GOLD)
 var _name := UI.label("", 18)
 var _away := UI.picture("plug", 16, UI.BAD)
 var _lead := UI.label("", 15, UI.DIM)
@@ -31,7 +31,9 @@ func _init(which := 0) -> void:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 9)
 	_strip.custom_minimum_size = Vector2(4, 0)
-	_life.custom_minimum_size.x = 44
+	_life.custom_minimum_size.x = 50
+	_life.add_theme_font_override("font", UI.font("display"))
+	_name.add_theme_font_override("font", UI.font("strong"))
 	_life.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_life.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var v := VBoxContainer.new()
@@ -41,7 +43,7 @@ func _init(which := 0) -> void:
 	top.add_child(_away)
 	_lead.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_lead.custom_minimum_size.x = 176 if which > 0 else 210
-	_chips.add_theme_constant_override("h_separation", 9)
+	_chips.add_theme_constant_override("h_separation", 8)
 	for x in [top, _lead, _chips]: v.add_child(x)
 	for x in [_strip, _life, v]: h.add_child(x)
 	add_child(h)
@@ -70,7 +72,7 @@ func show_player(q: Dictionary, active: bool, is_target: bool, chosen: bool, col
 	_was = now
 	var lost: bool = q.get("lost", false)
 	_life.text = "OUT" if lost else str(now)
-	_life.add_theme_font_size_override("font_size", 22 if lost else 32)
+	_life.add_theme_font_size_override("font_size", 22 if lost else 36)
 	_life.add_theme_color_override("font_color", UI.BAD if now <= 10 else UI.GOLD)
 	_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_name.custom_minimum_size.x = 117
@@ -86,6 +88,9 @@ func show_player(q: Dictionary, active: bool, is_target: bool, chosen: bool, col
 	UI.empty(_chips)
 	_chip("hand", str(int(q.hand)), UI.TEXT)
 	_chip("library", str(int(q.library)), UI.BAD if int(q.library) < 6 else UI.TEXT)
+	# What they could still pay with. In the details it is said in words.
+	var lands := Forge.cards.values().filter(func(c): return c.zone == "battlefield" and int(c.seat) == seat and c.get("kind", "") == "land")
+	if not lands.is_empty(): _chip("land", "%d/%d" % [lands.filter(func(c): return not c.get("tapped", false)).size(), lands.size()], UI.TEXT)
 	var worst := 0
 	for d in q.get("damage", []): worst = maxi(worst, int(d))
 	if worst > 0: _chip("sword", "%d/21" % worst, UI.BAD if worst >= 14 else UI.TEXT)
@@ -161,7 +166,7 @@ func details() -> VBoxContainer:
 	v.add_theme_constant_override("separation", 5)
 	v.custom_minimum_size.x = 300
 	var kind := "" if seat == 0 or not q.has("human") else "  (friend)" if q.human else "  (computer)"
-	v.add_child(UI.label(str(q.name) + ("  (you)" if seat == 0 else kind), 20, UI.GOLD))
+	v.add_child(UI.title(str(q.name) + ("  (you)" if seat == 0 else kind), 23))
 	if not q.get("connected", true): _line(v, "Lost the connection. The game waits until they are back.", UI.BAD)
 	if q.get("lost", false): _line(v, "Out of the game.", UI.BAD)
 	var tax: Array = q.get("tax", [])
@@ -177,6 +182,14 @@ func details() -> VBoxContainer:
 	for h in Forge.cards:
 		var c: Dictionary = Forge.cards[h]
 		if int(c.seat) == seat and piles.has(c.zone): piles[c.zone] += 1
+	var troops := Forge.cards.values().filter(func(c): return c.zone == "battlefield" and int(c.seat) == seat and c.get("kind", "") == "creature")
+	if not troops.is_empty():
+		var power := 0
+		for c in troops: power += maxi(0, int(str(c.get("pt", "0")).get_slice("/", 0)))
+		var ready := troops.filter(func(c): return not c.get("tapped", false)).size()
+		_line(v, "%d creature%s with %d power in all, %d untapped" % [troops.size(), "" if troops.size() == 1 else "s", power, ready])
+	var lands := Forge.cards.values().filter(func(c): return c.zone == "battlefield" and int(c.seat) == seat and c.get("kind", "") == "land")
+	if not lands.is_empty(): _line(v, "%d land%s, %d untapped" % [lands.size(), "" if lands.size() == 1 else "s", lands.filter(func(c): return not c.get("tapped", false)).size()])
 	_line(v, "%d in hand, %d in the library, %d in the graveyard, %d in exile" % [int(q.hand), int(q.library), piles.graveyard, piles.exile])
 	if str(q.get("mana", "")) != "": _line(v, "Unspent mana: " + "".join(Array(str(q.mana).split("")).map(func(c): return "{%s}" % c)))
 	_line(v, "Click to choose this player." if target else "Click to look through the graveyard, exile and commanders.", UI.DIM)

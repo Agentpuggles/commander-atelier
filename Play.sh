@@ -24,5 +24,10 @@ fi
 if [[ ! -f "$VC_CLASSES/vc/Main.class" || "${jars[0]}" -nt "$VC_CLASSES/vc/Main.class" ]] || [[ -n "$(find bridge/src -name '*.java' -newer "$VC_CLASSES/vc/Main.class" -print -quit)" ]]; then
   javac -nowarn -XDsuppressNotes -d "$VC_CLASSES" -cp "${jars[0]}" bridge/src/vc/*.java
 fi
-if [[ ! -f game/.godot/global_script_class_cache.cfg ]]; then godot --headless --path game --import; fi
+# Godot has to take in new pictures, fonts and scripts before a game can use them, also after an update of this folder.
+seen=game/.godot/atelier-imported
+if [[ ! -f game/.godot/global_script_class_cache.cfg || ! -f "$seen" ]] || [[ -n "$(find game/src game/assets game/project.godot -newer "$seen" -print -quit)" ]]; then
+  godot --headless --path game --import
+  touch "$seen"
+fi
 godot --path game "$@" 8>&-

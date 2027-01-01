@@ -2,10 +2,17 @@ class_name Room
 extends Node3D
 ## The room around the table: its model, the lights and the fire.
 
-var overhead: Array = []
 var env := Environment.new()
+## In a game the study steps back: no chairs in the way, and one warm lamp over the table.
+var playing := false: set = _set_playing
+var calm := false: set = _set_calm          ## less movement
+var _only_menu: Array = []
 var _fire: OmniLight3D
 var _spot: SpotLight3D
+var _bulbs: Array = []                      ## [light, its strength in the menu]
+var _candles: Array = []
+var _dust: CPUParticles3D
+var _dim := 0.0                             ## 0 in the menu, 1 in a game
 var _time := 0.0
 
 
@@ -13,12 +20,62 @@ func _ready() -> void:
 	var room: Node3D = (load("res://assets/room.glb") as PackedScene).instantiate()
 	add_child(room)
 	for m in room.find_children("*", "MeshInstance3D", true, false):
-		if m.name in ["Wheel", "Ceiling", "Beams"]: m.visible = false
-		if m.name in ["Wax","Flames"]: overhead.append(m)
+		if m.name in ["Wheel", "Ceiling", "Beams", "Chair1"]: m.visible = false # the last one would stand before the fire
+		if m.name in ["Wax", "Flames", "Chair0", "Chair2"]: _only_menu.append(m)
 		if m.name in ["Flames", "Embers", "Night"]:
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if m.name == "Flames": m.material_override = _burning()
 	_lights()
 	_flames()
+	_motes()
+
+
+func _set_playing(on: bool) -> void:
+	playing = on
+	for m in _only_menu: m.visible = not on
+
+
+func _set_calm(on: bool) -> void:
+	calm = on
+	if _dust: _dust.visible = not on
+
+
+## The candles shine by themselves, bright enough for a halo.
+static func _burning() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(4.2, 2.1, 0.75)
+	return m
+
+
+## Dust in the light of the lamp.
+func _motes() -> void:
+	var p := CPUParticles3D.new()
+	p.amount = 44
+	p.lifetime = 16
+	p.preprocess = 16
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(32, 7, 21)
+	p.position = Vector3(0, 9, 0)
+	p.direction = Vector3(1, 0.25, 0.2)
+	p.spread = 80
+	p.gravity = Vector3.ZERO
+	p.initial_velocity_min = 0.10
+	p.initial_velocity_max = 0.42
+	p.scale_amount_min = 0.035
+	p.scale_amount_max = 0.09
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1, 0.82, 0.55, 0))
+	fade.set_color(1, Color(1, 0.82, 0.55, 0))
+	fade.add_point(0.25, Color(1, 0.82, 0.55, 0.30))
+	fade.add_point(0.75, Color(1, 0.82, 0.55, 0.26))
+	p.color_ramp = fade
+	var q := QuadMesh.new()
+	q.material = spark()
+	p.mesh = q
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(p)
+	_dust = p
 
 
 ## The big cloth on the table.
@@ -59,10 +116,14 @@ func _lights() -> void:
 	add_child(_spot)
 	_fire = _bulb(Vector3(0, -9, -51), Color(1, 0.45, 0.15), 34, 100)
 	_fire.shadow_enabled = true
-	_bulb(Vector3(0, 46, -2), Color(1, 0.72, 0.42), 10, 85)
-	_bulb(Vector3(-62, 24, 1), Color(0.42, 0.56, 1), 18, 74)
+	_bulbs.append([_bulb(Vector3(0, 46, -2), Color(1, 0.72, 0.42), 10, 85), 10.0, 0.45])
+	_bulbs.append([_bulb(Vector3(-62, 24, 1), Color(0.42, 0.56, 1), 18, 74), 18.0, 0.35])
 	for x in [-20.5, 20.5]:
-		_bulb(Vector3(x, 26, -50), Color(1, 0.62, 0.3), 12, 46)
+		var l := _bulb(Vector3(x, 26, -50), Color(1, 0.62, 0.3), 15, 46)
+		_bulbs.append([l, 15.0, 0.5])
+		_candles.append(l)
+	# Low and warm from the side, so that wood and cards have an edge.
+	_bulbs.append([_bulb(Vector3(36, 13, 29), Color(1, 0.70, 0.42), 0, 52), 0.0, 0.0, 9.0])
 
 
 func _bulb(at: Vector3, color: Color, energy: float, reach: float) -> OmniLight3D:
@@ -134,8 +195,22 @@ func quality(level: int) -> void:
 	env.glow_enabled = level > 0
 	_spot.shadow_enabled = level > 0
 	_fire.shadow_enabled = level > 1
+	_dust.emitting = level > 0
 
 
 func _process(delta: float) -> void:
 	_time += delta
-	_fire.light_energy = 34.0 + 5.0 * sin(_time * 9.1) * sin(_time * 5.3) + 3.0 * sin(_time * 17.0)
+	_dim = move_toward(_dim, 1.0 if playing else 0.0, delta / 0.9)
+	var d := smoothstep(0.0, 1.0, _dim)
+	var flicker := 0.0 if calm else 0.15 * sin(_time * 9.1) * sin(_time * 5.3) + 0.09 * sin(_time * 17.0)
+	_fire.light_energy = lerpf(36.0, 20.0, d) * (1.0 + flicker)
+	for b in _bulbs:
+		b[0].light_energy = lerpf(b[1], b[3] if b.size() > 3 else b[1] * b[2], d)
+	for i in _candles.size():
+		_candles[i].light_energy *= 1.0 + (0.0 if calm else 0.10 * sin(_time * (7.3 + i)) * sin(_time * 3.1 + i))
+	_spot.position = Vector3(-4, 42, 5).lerp(Vector3(0, 46, 3), d)
+	_spot.spot_angle = lerpf(50.0, 42.0, d)
+	_spot.spot_angle_attenuation = lerpf(0.6, 0.55, d)
+	_spot.light_energy = lerpf(40.0, 47.0, d)
+	env.ambient_light_energy = lerpf(0.55, 0.50, d)
+	env.ambient_light_color = Color(0.62, 0.56, 0.60).lerp(Color(0.66, 0.59, 0.57), d)

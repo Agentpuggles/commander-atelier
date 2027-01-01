@@ -8,6 +8,7 @@ signal changed(update: Dictionary) ## something in the game moved on
 signal entered                  ## a game begins, or you are back in it
 signal lobby_changed            ## `lobby` is new
 signal left(why: String)        ## you no longer sit at the friend's table
+signal covered                  ## `covers` is filled in
 signal link(text: String)       ## trouble with the connection to the host; empty when it is over
 
 const Wire = preload("res://src/lobby_wire.gd")
@@ -15,6 +16,9 @@ const Relay = preload("res://src/lobby_relay.gd")
 const CALLS := 2                 ## version of the calls in docs/MULTIPLAYER.md
 const NEWS := 6 << 20           ## no answer from a host may be larger than this
 const PICTURE := 4 << 20
+const OWN := "own:"             ## before an address: from this computer, also at a friend's table
+const ART := "art:"             ## before that: only the painting on the card
+const PAINTING := Rect2(0.085, 0.13, 0.83, 0.395)
 const SHELF := 400 << 20        ## pictures kept on disk
 
 var port := 0
@@ -22,6 +26,8 @@ var pid := -1
 var data := ""
 var hello := {}
 var decks: Array = []           ## the decks on this computer
+var covers := {}                ## deck id -> the addresses of its commanders' pictures, once somebody has looked at the decks
+var _covering := false
 var game := ""
 var version := 0
 var state := {}
@@ -41,6 +47,8 @@ var _token := ""
 var _own_up := false
 var _round := 0                 ## counts changes of table, so that late answers are not mixed up
 var _poll = null
+var recovered := 0
+var disconnected_at := 0
 var _misses := 0
 var _heard := 0                 ## the last lobby version seen
 var _wires: Array = []
@@ -167,6 +175,12 @@ func at_table() -> bool:
 	return hosting or not remote.is_empty()
 
 
+func latency() -> int:
+	if _tube: return _tube.latency()
+	if relay: return relay.latency()
+	return -1
+
+
 func _over() -> bool:
 	return state.get("over", false) or state.get("crashed", false)
 
@@ -174,6 +188,7 @@ func _over() -> bool:
 ## Something else to listen to: the open question is of no use any more.
 func _turn_to() -> void:
 	_round += 1
+	disconnected_at = 0
 	_misses = 0
 	link.emit("")
 	if _poll:
@@ -212,6 +227,8 @@ func _hear_game() -> void:
 	for c in r.get("cards", []):
 		cards[c.h] = c
 	state = r.state
+	if guest and state.get("over",false) and kept("recover_game", "") != "":
+		keep("recover_game", "")
 	if cards.size() != int(r.count):
 		version = 0 # something was missed: ask for everything
 		return
@@ -257,6 +274,9 @@ func _answered(r: Dictionary, mine: int) -> bool:
 	var http := int(r.get("http", 0))
 	if http == 200:
 		if _misses > 0:
+			if guest:
+				recovered += 1
+				disconnected_at = 0
 			link.emit("")
 		_misses = 0
 		return true
@@ -269,7 +289,8 @@ func _answered(r: Dictionary, mine: int) -> bool:
 		return false
 	_misses += 1
 	if guest:
-		link.emit("No connection to the host. Trying again…")
+		if disconnected_at == 0: disconnected_at = Time.get_ticks_msec()
+		link.emit("Reconnecting to the host · Attempt %d" % _misses)
 	elif _misses > 1 and pid > 0 and not OS.is_process_running(pid):
 		_own_up = false
 		failed.emit("Forge has stopped. Close the game and open it again: your game was saved.")
@@ -282,6 +303,8 @@ func _answered(r: Dictionary, mine: int) -> bool:
 
 func _enter(id: String) -> void:
 	game = id
+	if guest and remote.get("finger", "") != "":
+		keep("recover_game", id)
 	version = 0
 	state = {}
 	cards.clear()
@@ -343,7 +366,10 @@ func open_table(wanted: Dictionary, way: String) -> String:
 	code = str(r.code)
 	if way != "tcp":
 		relay = Relay.Host.new()
-		if not relay.open(int(r.port), data, way == "home"):
+		var local_port := Relay.PORT
+		if OS.get_environment("VC_LOBBY") == "host" and OS.has_environment("VC_LOCAL_PORT"):
+			local_port = clampi(int(OS.get_environment("VC_LOCAL_PORT")), 1024, 65524)
+		if not relay.open(int(r.port), data, way == "home", local_port):
 			var why := relay.error
 			relay = null
 			await ask_own("/v1/lobby/close", {})
@@ -517,6 +543,7 @@ func leave_table() -> void:
 
 
 func _forget_table() -> void:
+	if kept("recover_game", "") != "": keep("recover_game", "")
 	remote = {}
 	_token = ""
 	lobby = {}
@@ -576,6 +603,7 @@ func prompt() -> Dictionary:
 
 ## Hands one action to Forge. Returns why not, or nothing when it was taken.
 func act(kind: String, more := {}) -> String:
+	if guest and disconnected_at > 0: return "Reconnecting. Wait for the table to update."
 	if busy or game == "":
 		return ""
 	busy = true
@@ -612,11 +640,24 @@ func picture_for(target: Node, address: String, done: Callable) -> void:
 			done.call(texture))
 
 
+## Where the pictures of the commanders are. Nothing is asked for before you look at the decks.
+func want_covers(again := false) -> void:
+	if _covering or not _own_up or not covers.is_empty() and not again:
+		return
+	_covering = true
+	var r := await ask_own("/v1/covers", null, 60.0)
+	_covering = false
+	if r.get("covers") is Dictionary:
+		covers = r.covers
+		for id in covers: covers[id] = (covers[id] as Array).map(func(a): return OWN + str(a).substr(str(a).find("/img/")))
+		covered.emit()
+
+
 func picture(address: String, done: Callable) -> void:
 	var at := address.find("/img/")
 	if at < 0:
 		return
-	address = address.substr(at)
+	address = (ART if address.begins_with(ART) else "") + (OWN if address.contains(OWN) else "") + address.substr(at)
 	var have = _pictures.get(address)
 	if have is Texture2D:
 		done.call(have)
@@ -635,15 +676,18 @@ func _next_picture() -> void:
 	var address: String = _queue.pop_front()
 	var mine := _round
 	# Never a name from the other side as a file name. And one host's pictures are not used for another's.
-	var whose := "%s:%s" % [remote.host, remote.get("finger", "")] if guest else "own"
-	var file := data + "/pictures/" + (whose + address).sha256_text()
+	var art := address.begins_with(ART)
+	var there_too := guest and not address.contains(OWN)
+	var path := address.trim_prefix(ART).trim_prefix(OWN)
+	var whose := "%s:%s" % [remote.host, remote.get("finger", "")] if there_too else "own"
+	var file := data + "/pictures/" + (whose + path).sha256_text()
 	var box := [null]
 	await _in_background(func():
 		if FileAccess.file_exists(file):
 			box[0] = _read(FileAccess.get_file_as_bytes(file)))
 	var there := true
 	if box[0] == null:
-		var line = _open(guest, address, null, 70.0, PICTURE)
+		var line = _open(there_too, path, null, 70.0, PICTURE)
 		while not line.step():
 			await get_tree().process_frame
 		there = line.code > 0
@@ -661,6 +705,8 @@ func _next_picture() -> void:
 		_put_back(line)
 	_loading -= 1
 	var waiting = _pictures.get(address, [])
+	if box[0] and art:
+		await _in_background(func(): box[0] = _painting(box[0]))
 	if box[0]:
 		var made := ImageTexture.create_from_image(box[0])
 		_pictures[address] = made
@@ -676,6 +722,13 @@ func _next_picture() -> void:
 	else:
 		_pictures.erase(address)
 	_next_picture()
+
+
+static func _painting(card: Image) -> Image:
+	var size := Vector2(card.get_size())
+	var cut := card.get_region(Rect2i(Rect2(PAINTING.position * size, PAINTING.size * size)))
+	cut.generate_mipmaps()
+	return cut
 
 
 func _in_background(work: Callable) -> void:

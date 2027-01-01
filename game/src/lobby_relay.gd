@@ -80,6 +80,16 @@ class Host extends Both:
 		var filled := 0
 		var jobs := {}            ## id -> Job
 
+	var _metrics := Mutex.new()
+	var _rtt := -1
+	var _sample_at := 0
+
+	func latency() -> int:
+		_metrics.lock()
+		var result := _rtt
+		_metrics.unlock()
+		return result
+
 	var port := 0                 ## the UDP port playit.gg must send to
 	var error := ""
 	var finger := ""              ## the fingerprint for the invite
@@ -299,6 +309,15 @@ class Host extends Both:
 
 	func _work() -> void:
 		var now := Time.get_ticks_msec()
+		if now >= _sample_at:
+			_sample_at = now + 1000
+			var worst := -1
+			for client: ENetPacketPeer in _guests:
+				if _guests[client].good and client.get_state() == ENetPacketPeer.STATE_CONNECTED:
+					worst = maxi(worst, int(client.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)))
+			_metrics.lock()
+			_rtt = worst
+			_metrics.unlock()
 		for peer: ENetPacketPeer in _guests.keys():
 			var g: Guest = _guests[peer]
 			g.bytes = minf(200000, g.bytes + (now - g.filled) * 60)
@@ -412,6 +431,11 @@ class Friend extends Both:
 			_peer.peer_disconnect_now()
 			_net.flush()
 		_lost()
+
+
+	func latency() -> int:
+		if not _up or not _peer or _peer.get_state() != ENetPacketPeer.STATE_CONNECTED: return -1
+		return int(_peer.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME))
 
 
 	func begin(path: String, token: String, body, wait: float, limit: int) -> Job:

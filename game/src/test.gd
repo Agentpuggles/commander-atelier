@@ -28,7 +28,25 @@ var _idle := 0.0
 
 var full_match := OS.has_environment("ATELIER_MATCH")
 var _combat_seen := ""
+var _ribbon: Control                ## the last announcement that was photographed
+var _ribbons := 0
 var _last_report := ""
+var _shot_turn := -1
+var _shot_log := -1
+
+
+func _capture_turn(s: Dictionary) -> void:
+	if _folder == "" or s.over or not OS.has_environment("ATELIER_TOUR"): return
+	var turn := int(s.turn)
+	if turn != _shot_turn:
+		_shot_turn = turn
+		_shoot("focus-%03d" % turn, 0.7)
+	if turn < 5 or turn == _shot_log or Forge.prompt().get("kind") != "PassPriority": return
+	_shot_log = turn
+	_hud.feed.toggle()
+	_hud.feed._browse(-1)
+	await _shoot("history-%03d" % turn, 0.04)
+	_hud.feed.open = false
 
 
 func _report(s: Dictionary) -> void:
@@ -69,6 +87,8 @@ func _ready() -> void:
 		w.name = "Tester"
 		for d in Forge.decks: # by its name too
 			if w.deck != "random" and str(d.name).contains(w.deck): w.deck = d.id
+		if OS.has_environment("ATELIER_TEST_RESUME"):
+			w.saved = true
 		await _main._start(w)
 		if not _main.table.playing:
 			await get_tree().create_timer(5).timeout
@@ -90,8 +110,14 @@ func _process(delta: float) -> void:
 	_frames += 1
 	if not _shots.is_empty() and _t >= _shots[0]:
 		_shoot("t%02d" % int(_shots.pop_front()))
+	if _folder != "" and is_instance_valid(_hud.herald._now) and _hud.herald._now != _ribbon and _ribbons < 4:
+		_ribbon = _hud.herald._now
+		_ribbons += 1
+		_shoot("herald%d" % _ribbons, 0.8)
 	var s: Dictionary = Forge.state
-	if full_match: _report(s)
+	if full_match:
+		_report(s)
+		_capture_turn(s)
 	if _t > _end or s.over:
 		_finish()
 		return
@@ -112,7 +138,7 @@ func _process(delta: float) -> void:
 		_acted = 0.0
 		_kinds[kind] = _kinds.get(kind, 0) + 1
 		_note(p)
-		if kind != "PassPriority" and _kinds[kind] < 4: _shoot("%s%d" % [kind, _kinds[kind]], 0.5)
+		if kind != "PassPriority" and _kinds[kind] < 4: _shoot("%s%d" % [kind, _kinds[kind]], 2.2 if kind == "ConfirmMulligan" and _kinds[kind] == 1 else 0.5)
 	elif _t - _since > 12:
 		_problem("no way forward", JSON.stringify(p).left(400))
 		_finish()
@@ -120,6 +146,7 @@ func _process(delta: float) -> void:
 	# A person first looks. Pictures need the panel to stand still.
 	var think := 0.9 if _folder != "" and kind != "PassPriority" and _kinds[kind] < 4 else _rng.randf_range(0.12, 0.3)
 	if full_match: think = 0.065
+	elif _folder != "" and kind == "ConfirmMulligan" and _kinds[kind] == 1: think = 2.6 # the four commanders come in first
 	if _t - _since < think or _t - _acted < 0.2 or _hud._on_its_way() or not _hud._next.is_empty(): return
 	if int(s.turn) != _turn:
 		_turn = int(s.turn)
@@ -218,6 +245,10 @@ func _move(s: Dictionary, p: Dictionary) -> void:
 				if (p.get("can",[]).is_empty() or c.h in p.can) and c.zone == "battlefield" and int(c.seat) == 0 and c.kind == "creature" and not c.get("tapped", false) and not c.get("sick", false) and _rng.randf() < 0.8:
 					clicked.emit(c.h)
 		"Block":
+			var lone := Table.Combat.lone_block(Forge.cards)
+			if not lone.is_empty():
+				clicked.emit(lone.blocker if lone.attacker in p.get("chosen", []) else lone.attacker)
+				return
 			var key := "block" + str(_turn)
 			if not _tried.has(key):
 				_tried[key] = true
@@ -343,6 +374,7 @@ func _finish() -> void:
 			if not _main.table.nodes.has(h): print("PROBLEM a card is not on the table: ", Forge.cards[h].name)
 		if _main.table.nodes.size() != Forge.cards.size(): print("PROBLEM %d cards on the table, Forge has %d" % [_main.table.nodes.size(), Forge.cards.size()])
 		print("turn %d, over %s, life %s, cards %d, asked %s, said %s, too late %d, %d frames a second" % [int(s.turn), s.over, s.players.map(func(p): return int(p.life)), Forge.cards.size(), _kinds, _refused, _hud.late, int(_frames / maxf(_t, 0.1))])
+	if Forge.hosting and full_match: await get_tree().create_timer(2.0).timeout
 	await _shoot("end", 0.8)
 	if not full_match and OS.has_environment("ATELIER_VERIFY") and not s.is_empty() and _folder != "":
 		set_physics_process(false)
@@ -369,7 +401,11 @@ func _finish() -> void:
 ## The pointer goes to a card of each player, and then away from it.
 func _sides(field: Array) -> void:
 	for seat in 4:
-		var own := field.filter(func(c): return int(c.seat) == seat)
+		# Only cards that a pointer can reach: not under a button, not beyond the edge.
+		var own := field.filter(func(c):
+			if int(c.seat) != seat: return false
+			var at: Vector2 = _main.table.camera.unproject_position(_main.table.nodes[c.h].position)
+			return get_viewport().get_visible_rect().grow(-8).has_point(at) and not _hud.solid().any(func(q): return q.get_global_rect().has_point(at)))
 		if own.is_empty(): continue
 		_point(_main.table.camera.unproject_position(_main.table.nodes[own[-1].h].position))
 		await get_tree().create_timer(0.6).timeout

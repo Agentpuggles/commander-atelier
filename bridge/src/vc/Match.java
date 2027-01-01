@@ -61,6 +61,7 @@ final class Match {
 
     final String id = token(6);
     final Images images;
+    private int picturesFound;
     /** Everybody at the table, by place. */
     private final List<LobbyPlayer> sitting = new ArrayList<>();
     /**
@@ -605,6 +606,11 @@ final class Match {
 
     private synchronized void tick() {
         if (stopped) return;
+        // A token's picture was found. Nothing else may happen for a long while, so name it now.
+        if (!restoring && picturesFound != images.found()) {
+            picturesFound = images.found();
+            humans.forEach(Seat::publish);
+        }
         for (Seat s : humans) {
             // The game that is only there to be replaced: whoever begins, and keep every hand.
             if (restoring || s.out && !over()) s.answerAlone();

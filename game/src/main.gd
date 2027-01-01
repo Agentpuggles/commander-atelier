@@ -25,6 +25,7 @@ var _closing := false
 func _notification(what: int) -> void:
 	if what != NOTIFICATION_WM_CLOSE_REQUEST or _closing or not is_inside_tree(): return
 	_closing = true
+	if Forge.guest: Forge.keep("recover_game", "")
 	# Give the audio thread time to release its looping stream before engine teardown.
 	get_tree().paused = true
 	await get_tree().create_timer(0.2, true, false, true).timeout
@@ -43,18 +44,20 @@ func _ready() -> void:
 	_make_band()
 	hud.visible = false
 	table.clicked.connect(hud.on_card)
+	table.heavy_landed.connect(func(): audio.play("impact"))
 	table.pointed.connect(hud.show_large)
 	table.pile_opened.connect(hud.show_pile)
 	hud.leave.connect(_to_menu)
 	hud.again.connect(_again)
 	menu.back.connect(_to_game)
 	menu.start.connect(_start)
+	menu.lead.connect(func(on): table.lead.show_cards(menu.leaders() if on else [], on and not table.playing))
 	menu.setting.connect(_change)
 	menu.joined.connect(func(): audio.play("join"))
 	Forge.entered.connect(_on_enter)
 	Forge.changed.connect(_on_change)
 	Forge.failed.connect(menu.trouble)
-	Forge.ready_to_play.connect(func(): menu.fill(false))
+	Forge.ready_to_play.connect(_ready_for_table)
 	Forge.left.connect(func(_why): _to_menu())
 	Forge.link.connect(func(text): _link = text; _show_band())
 	get_tree().node_added.connect(func(n): if n is BaseButton: n.pressed.connect(func(): audio.play("click")))
@@ -71,6 +74,15 @@ func _ready() -> void:
 		add_child(load("res://src/lobby_test.gd").new())
 	elif OS.has_environment("VC_TEST"):
 		add_child(load("res://src/test.gd").new())
+
+
+func _ready_for_table() -> void:
+	menu.fill(false)
+	# Only a guest whose process stopped during a live, certificate-pinned game.
+	if Forge.kept("recover_game", "") == "" or Forge.old_seat().get("finger", "") == "": return
+	if OS.has_environment("VC_TEST") and OS.get_environment("VC_LOBBY") != "recover": return
+	Forge.keep("recover_game", "")
+	await menu.friends.sit_down_again()
 
 
 func _change(name: String, value, keep := true) -> void:
@@ -180,7 +192,8 @@ func _show_band() -> void:
 			var place := int(p.get("place", 0))
 			if place > 0 and p.get("human", false) and not p.get("connected", true) and not p.lost:
 				if not _lost.has(place): _lost[place] = Time.get_ticks_msec()
-				if Time.get_ticks_msec() - _lost[place] > SHOW_LOST: gone = place
+				if Time.get_ticks_msec() - _lost[place] <= SHOW_LOST or gone > 0: continue
+				gone = place
 				_band_text.text = "%s has lost the connection. The seat is kept, and the game waits." % p.name
 				_band_button.text = "Let them give up"
 				_band_button.set_meta("kick", place)

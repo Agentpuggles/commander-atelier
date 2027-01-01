@@ -4,6 +4,7 @@ extends Node3D
 ## Four players sit round one cloth: 0 = lower left, 1 = upper left, 2 = upper right, 3 = lower right. Every place is written once, as its
 ## owner sees it: x to the right, z from the edge of the table (0) to its middle (minus). seat_frame() turns it to the seat.
 
+signal heavy_landed
 signal clicked(handle: String)
 signal pointed(handle: String)            ## empty when nothing is under the pointer
 signal pile_opened(seat: int, zone: String)
@@ -19,6 +20,7 @@ const SEATS := [
 	{name = "Amber", color = Color(0.98, 0.68, 0.16)},
 ]
 const FOV := 36.0
+const STACK_SIZE := 1.42                  ## a spell that waits is larger than the cards in play
 const HAND_AT := 9.0
 const HAND_TALL := 0.244
 const HAND_SEEN := 0.264                  ## includes the margin below the hand
@@ -57,19 +59,26 @@ var room := Room.new()
 var fx := Fx.new()
 var nodes := {}                           ## handle -> Card
 var hover := ""
+var lead := Lead.new()                    ## your commander behind the menu
 var playing := false:
 	set(value):
 		playing = value
-		for mesh in room.overhead: mesh.visible = not value
+		room.playing = value
+		if value: lead.show_cards([], false)
 		for l in _prints: l[0].visible = value
 		for l in score: l.visible = value
 		for group in phase_marks:
 			for pair in group: pair[0].visible = value
 ## Space the panels need, in the units of the window's own 1600 x 900. The table and your hand stay clear of it.
 var room_top := 100.0
-var room_left := 446.0
+var room_left := 446.0:
+	set(value):
+		if hand_left == room_left: hand_left = value
+		room_left = value
+var hand_left := 446.0                    ## the same for your hand, which steps aside for an open reader
 var room_right := 392.0
 var _cloth := ShaderMaterial.new()
+var _edge := ShaderMaterial.new()
 var _piles: Array = []                    ## seat -> its library: [pieces, badge]
 var _hands: Array = [[], [], [], []]      ## the backs the others hold
 var _ghosts: Array = []                   ## seat -> two commander places: [picture, tax badge]
@@ -101,6 +110,10 @@ var _box := MeshInstance3D.new()
 var _box_from := Vector3.ZERO
 var _point_at := Vector3.ZERO
 var _hint := 0.0
+var _lanes: Array = []                    ## the lights of _make_lanes()
+var _landing := [0.0, 0.0]                ## how bright they are
+var _spells: Array = []                   ## what waits on the stack, the next one first
+var _shown_life := [0.0, 0.0, 0.0, 0.0]   ## the dials count up and down
 # The view
 var _time := 0.0
 # What was, to see what changed
@@ -110,14 +123,19 @@ var _phase := ""
 var _light := [0.0, 0.0, 0.0, 0.0]
 var _sweep := [1.0, 1.0, 1.0, 1.0]
 var _hurt := [0.0, 0.0, 0.0, 0.0]
+var _wound := 0.0                         ## how bad your last loss was, 0 to 1
 var _recent := 0.0
 
 
 func _ready() -> void:
-	room.scale = Vector3(TX / 16.9, 1, TZ / 8.2)
 	reduced = bool(Forge.kept("reduced",false))
 	add_child(room)
+	room.calm = reduced
 	add_child(fx)
+	lead.calm = reduced
+	add_child(lead)
+	_make_edge()
+	_make_lanes()
 	camera.fov = FOV
 	camera.near = 0.5
 	camera.far = 400
@@ -155,6 +173,38 @@ func quality(level: int) -> void:
 	fx.on = level > 0 and not reduced
 	get_viewport().msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][level]
 	get_viewport().scaling_3d_scale = [0.75, 1.0, 1.0][level]
+
+
+## The corners of the picture are darker than its middle, and red for a moment when you are hurt.
+func _make_edge() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 0
+	var r := ColorRect.new()
+	r.set_anchors_preset(Control.PRESET_FULL_RECT)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_edge.shader = load("res://src/edge.gdshader")
+	r.material = _edge
+	layer.add_child(r)
+	add_child(layer)
+
+
+## Two lights over your own mat, for lands and for everything else. Dark until you hold a card.
+func _make_lanes() -> void:
+	for span in [Vector2(DIVIDER+0.10,-0.72), Vector2(-11.94,DIVIDER-0.10)]:
+		var n := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.orientation = PlaneMesh.FACE_Y
+		q.size = Vector2(14.0, span.y-span.x)
+		n.mesh = q
+		var m := ShaderMaterial.new()
+		m.shader = load("res://src/lane.gdshader")
+		m.set_shader_parameter("size", q.size)
+		n.material_override = m
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.transform = seat_frame(0) * Transform3D(Basis(), Vector3(0,0.011,(span.x+span.y)/2))
+		n.visible = false
+		add_child(n)
+		_lanes.append(n)
 
 
 # ---- Seats and places ----
@@ -264,11 +314,25 @@ func _steps(seat: int) -> void:
 	_cloth.set_shader_parameter("phase_index",int(WORDS.STEPS.get(Forge.state.get("phase",""),-1)))
 
 
+func save_view() -> Dictionary:
+	return {seat=focus_seat, manual=_manual_view, pivot=_pivot, distance=_distance, yaw=_yaw, pitch=_pitch}
+
+
+func restore_view(view: Dictionary) -> void:
+	focus(view.seat)
+	_manual_view = view.manual
+	_pivot = view.pivot
+	_distance = view.distance
+	_yaw = view.yaw
+	_pitch = view.pitch
+
+
 func focus(which: int) -> void:
 	focus_seat = which
+	_stack(_spells)
 	_manual_view = false
 	_camera_button = 0
-	_yaw = 0.0
+	_yaw = PI if which in [1, 2] else 0.0
 	_pitch = MAT_PITCH if which >= 0 else 81.0
 
 
@@ -384,6 +448,8 @@ func clear() -> void:
 	_links.clear()
 	_kept = [{}, {}, {}, {}]
 	_signs = [0, 0, 0, 0]
+	_spells = []
+	for l in score: l.text = ""
 	_life = [null, null, null, null]
 	_active = -1
 	_phase = ""
@@ -448,7 +514,12 @@ func show_state() -> void:
 	var spells := []
 	for key in places:
 		if key.ends_with("/stack"): spells.append_array(places[key])
+	# Only light newly cast spells, never a camera refocus or a restored stack.
+	var cast := not fresh and not spells.is_empty() and not _spells.any(func(old): return old.h == spells[0].h)
 	_stack(spells)
+	if cast:
+		var spell: Card = nodes[spells[0].h]
+		fx.flare(spell.goal.origin, Color("bcdcffab"), 6.4, 0.46, true)
 	for key in places:
 		var seat := int(key.get_slice("/", 0))
 		match key.get_slice("/", 1):
@@ -522,10 +593,13 @@ func _happened(s: Dictionary) -> void:
 		var now := int(s.players[seat].life)
 		if _life[seat] != null and now != _life[seat]:
 			var by: int = now - _life[seat]
+			if seat == 0 and by < 0: _wound = clampf(0.25 - 1.6 * by / maxf(10.0, _life[seat]), 0.3, 1.0)
+			_shown_life[seat] = clampf(_shown_life[seat], minf(_life[seat], now), maxf(_life[seat], now))
 			# Life changes appear once, beside the corresponding HUD plate.
 			if not reduced:
 				_hurt[seat] = 1.0 if by > 0 else -1.0
 				fx.life_change(player_at(seat), by)
+		if _life[seat] == null: _shown_life[seat] = float(now)
 		_life[seat] = now
 	var active := int(s.get("active", -1))
 	if active != _active:
@@ -651,7 +725,7 @@ func _field(seat: int, list: Array) -> void:
 		var place: Vector3 = l[1]
 		var tucked: Array = under.get(c.h,[])
 		for j in range(tucked.size()-1,-1,-1):
-			_lay(tucked[j], seat, place + Vector3(0,0,-minf(0.09*(j+1),0.15)),l[2],false,down)
+			_lay(tucked[j], seat, place + Vector3(0,0,-minf(0.36*(j+1),0.72)*big),l[2],false,down)
 		_lay(c,seat,place,l[2],l[3],down)
 		nodes[c.h].badge("bond", "◆%d" % tucked.size() if not tucked.is_empty() else "", "note", 0.41)
 
@@ -698,15 +772,26 @@ func _lay(c: Dictionary, seat: int, place: Vector3, turn: float, plates: bool, d
 	node.go(lying(seat, place, turn, tapped))
 	if node.has_meta("landing"):
 		node.remove_meta("landing")
-		if fx.on:
-			_arrival(node,c,seat)
+		if c.get("kind", "") != "land" or c.has("cmd"):
+			_arrival(node, c, seat)
 
-func _arrival(node: Card,c: Dictionary, seat: int) -> void:
+
+func _arrival(node: Card, c: Dictionary, seat: int) -> void:
+	var match_id := Forge.game
+	var power := int(str(c.get("pt", "0")).get_slice("/", 0))
+	var large: bool = c.get("kind", "") == "creature" and power >= 5
 	await get_tree().create_timer(0.24).timeout
-	if not is_instance_valid(node) or not node.visible or node.info.get("zone")!="battlefield" or Forge.state.get("over",false): return
+	if not playing or Forge.game != match_id or Forge.state.get("over", false): return
+	if not is_instance_valid(node) or not node.visible or node.info.get("zone") != "battlefield": return
 	var pos := node.goal.origin
-	if c.has("cmd"): fx.flourish(pos, seat_color(int(c.get("owner",seat))))
-	elif c.get("kind","")!="land": fx.ring(pos,Color(seat_color(seat),0.54),3.3,0.34)
+	# The landing beat follows the card even when motion effects are disabled.
+	if c.has("cmd") or large: heavy_landed.emit()
+	if c.has("cmd"):
+		fx.flourish(pos, seat_color(int(c.get("owner", seat))))
+	elif large:
+		fx.thump(pos, seat_color(seat), power)
+	else:
+		fx.ring(pos, Color(seat_color(seat), 0.54), 3.3, 0.34)
 
 
 ## The card this one is attached to (or that one's host), when that lies on the table.
@@ -840,19 +925,21 @@ func _heap(seat: int, zone: String, list: Array) -> void:
 		node.count(n if i == n - 1 else 0)
 
 
-## The card rests in the shared strip. The reader shows it at full size.
+## Spells wait in the shared strip, above the mat you look at, or else beside whoever cast them. The reader shows them at full size.
 func _stack(list: Array) -> void:
-	var n := list.size()
-	for i in n:
-		var tilt := Basis(Vector3.RIGHT, 0.28).scaled(Vector3.ONE * 1.05)
+	_spells = list
+	for i in list.size():
+		if not nodes.has(list[i].h): continue
+		var side := focus_seat if focus_seat >= 0 else int(list[i].seat)
+		var tilt := (Basis(Vector3.UP, (PI if focus_seat in [1,2] else 0.0) - 0.05 * mini(i,4)) * Basis(Vector3.RIGHT, 0.16)).scaled(Vector3.ONE * STACK_SIZE)
 		nodes[list[i].h].count(0)
-		nodes[list[i].h].go(Transform3D(tilt, Vector3((-1.30 if int(list[i].seat)<2 else 1.30) + 0.22 * mini(i,3), 0.95 - 0.02 * i, 0.28)))
+		nodes[list[i].h].go(Transform3D(tilt, Vector3((-12.65 if side < 2 else 12.65) + 0.42 * mini(i,4), 1.5 - 0.05 * i, 0.10 - 0.05 * mini(i,4))))
 
 
 func _counted(seat: int, p: Dictionary) -> void:
 	_steps(seat)
-	score[seat].text = "×" if p.get("lost",false) else str(int(p.life))
-	score[seat].modulate = Color(1.0,0.91,0.71)
+	if p.get("lost",false): score[seat].text = "×"
+	elif score[seat].text in ["", "×"]: score[seat].text = str(int(p.life))
 	var n := int(p.library)
 	var color := seat_color(seat).darkened(0.15)
 	var sleeve := Card.sleeve_of(color)
@@ -991,7 +1078,7 @@ func _view(menu: bool) -> Transform3D:
 		_pivot = Vector3.ZERO if focus_seat < 0 else seat_frame(focus_seat)*Vector3(0,0,-8.62)
 		# Allow for perspective at the near edge when tilting down toward the felt.
 		var half_mat := Vector2(12.68,9.12) if focus_seat >= 0 else Vector2(26.9,18.5)
-		var depth := half_mat.y * b.z.z
+		var depth := half_mat.y * absf(b.z.z)
 		var horizontal := (f*half_mat.x + depth*absf(mid.x))*2.0/usable.x + depth
 		var vertical := (f*half_mat.y*b.z.y + depth*absf(mid.y))*2.0/usable.y + depth
 		_distance = maxf(horizontal,vertical)+0.45
@@ -1016,6 +1103,9 @@ func _process(delta: float) -> void:
 			if not card.held: card.follow_camera(shift)
 	_place_hand()
 	_draw_arrows()
+	_light_the_way(delta)
+	_edge.set_shader_parameter("dark", lerpf(0.25, 0.62, room._dim))
+	_edge.set_shader_parameter("hurt", 0.0 if reduced else maxf(0.0, -_hurt[0]) * _wound)
 	_hint = lerpf(_hint, 1.0 if _doing in ["cards", "hand"] else 0.45 if playing else 0.0, 1.0 - exp(-6.0 * delta))
 	_cloth.set_shader_parameter("pointer", Vector3(_point_at.x, _point_at.z, _hint))
 	var tints := PackedColorArray()
@@ -1024,6 +1114,7 @@ func _process(delta: float) -> void:
 		_sweep[seat] = minf(1.0, _sweep[seat] + delta / 0.9)
 		_hurt[seat] = move_toward(_hurt[seat], 0.0, delta / 0.6)
 		tints.append(seat_color(seat))
+		_count_life(seat, delta)
 	_cloth.set_shader_parameter("tint", tints)
 	_cloth.set_shader_parameter("active", PackedFloat32Array(_light))
 	_cloth.set_shader_parameter("sweep", PackedFloat32Array(_sweep))
@@ -1042,6 +1133,35 @@ func _process(delta: float) -> void:
 		arranged.emit(list)
 
 
+## While you hold a card, the part of your mat it will go to lights up. A spell goes to neither.
+func _light_the_way(delta: float) -> void:
+	var want := [0.0, 0.0]
+	if _doing == "hand" and is_instance_valid(_pressed):
+		var c := _pressed.info
+		var words := str(c.get("type", ""))
+		var over := get_viewport().get_mouse_position().y < get_viewport().get_visible_rect().size.y * (1.0 - HAND_SEEN)
+		if c.get("kind", "") == "land": want[0] = 1.0 if over else 0.45
+		elif not ("Instant" in words or "Sorcery" in words): want[1] = 1.0 if over else 0.45
+	elif _doing == "cards" and not _held.is_empty() and nodes.has(_held.keys()[0]):
+		want[0 if nodes[_held.keys()[0]].info.get("kind", "") == "land" else 1] = 0.5
+	for i in 2:
+		_landing[i] = lerpf(_landing[i], want[i], 1.0 - exp(-9.0 * delta))
+		_lanes[i].visible = _landing[i] > 0.01
+		_lanes[i].material_override.set_shader_parameter("lit", _landing[i])
+
+
+## The number on a dial runs to its new value.
+func _count_life(seat: int, delta: float) -> void:
+	if _life[seat] == null: return
+	var to := float(_life[seat])
+	var from: float = _shown_life[seat]
+	_shown_life[seat] = to if reduced else move_toward(from, to, delta * maxf(9.0, absf(to - from) * 5.0))
+	if score[seat].text != "×": score[seat].text = str(roundi(_shown_life[seat]))
+	var hit: float = _hurt[seat]
+	score[seat].modulate = Color(1.0,0.91,0.71).lerp(Color(0.55,1.0,0.68) if hit > 0 else Color(1.0,0.35,0.22), absf(hit))
+	score[seat].scale = Vector3.ONE * (1.0 + 0.30 * hit * hit)
+
+
 ## How large your hand is at its distance from the camera: height of the window, its width, size of a card.
 func _window() -> Vector3:
 	var tall := 2.0 * HAND_AT * tan(deg_to_rad(FOV) / 2.0)
@@ -1053,14 +1173,14 @@ func _window() -> Vector3:
 func _hand_row() -> Dictionary:
 	var n := _hand.size()
 	var size := get_viewport().get_visible_rect().size
-	var free := maxf(300.0,size.x-room_left-room_right-10.0)
+	var free := maxf(300.0,size.x-hand_left-room_right-10.0)
 	var ratio := Card.W/Card.H
 	# Reserve a complete face for a normal seven-card hand, even beside the reader.
 	# Beyond seven, overlap the extra cards while keeping the same readable scale.
 	var count := mini(7,n)
 	var height := minf((free-4.0*(count-1))/(ratio*count),size.y*HAND_TALL)
 	var step := minf(height*ratio+4.0,(free-height*ratio)/maxf(1,n-1))
-	return {free = free, middle = (room_left-room_right)*0.5, height = height, step = step}
+	return {free = free, middle = (hand_left-room_right)*0.5, height = height, step = step}
 
 
 func _hand_x(i: int, height: float, row: Dictionary) -> float:
@@ -1077,6 +1197,9 @@ func _place_hand() -> void:
 	var size := get_viewport().get_visible_rect().size
 	var unit := _window().x/size.y
 	var row := _hand_row()
+	var ready: Array = Forge.prompt().get("can", [])
+	var over := -1
+	if _doing == "": for i in n: if _hand[i].handle == hover: over = i
 	for i in n:
 		var card := _hand[i]
 		if card == _pressed and _doing == "hand": continue
@@ -1084,6 +1207,11 @@ func _place_hand() -> void:
 		var h: float = size.y*0.39 if up else row.height
 		var x := _hand_x(i,h,row)
 		var y := -size.y*0.5 + h*0.5 + 11.0
+		if over >= 0 and not up:
+			# The neighbours make room for the card you look at, as far as there is any.
+			var away := i - over
+			x = clampf(x + signf(away)*size.y*0.055/absf(away), row.middle-(row.free-h*Card.W/Card.H)*0.5, row.middle+(row.free-h*Card.W/Card.H)*0.5)
+		elif card.handle in ready: y += size.y*0.011
 		var depth := HAND_AT - (0.72 if up else i*minf(0.025,0.55/n))
 		var factor := unit*depth/HAND_AT
 		var at := Vector3(x*factor,y*factor,-depth)

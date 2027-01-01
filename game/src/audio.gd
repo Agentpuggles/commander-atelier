@@ -5,9 +5,18 @@ extends Node
 signal changed  ## another song, another list or another setting
 
 const CHOICES := [["all", "All songs"], ["shipped", "The game's songs"], ["own", "My own songs"], ["fire", "Only the fireplace"], ["silence", "No music, no fireplace"]]
-const SOUNDS := ["turn", "your_turn", "win", "lose", "card", "click", "attack", "block", "damage", "death", "commander", "spell", "join","tap","response","trigger","arrive","lift","gain","incoming","heavy","page"]
+const SOUNDS := [
+	"turn", "your_turn", "win", "lose", "card", "click", "attack", "block", "damage",
+	"death", "commander", "spell", "join", "tap", "response", "trigger", "arrive",
+	"lift", "gain", "incoming", "heavy", "page", "summon", "impact",
+]
+const COOLDOWN := {
+	summon = 1.3, impact = 0.34, incoming = 0.85, heavy = 0.38, page = 0.13,
+	attack = 0.55, block = 0.42, damage = 0.22, card = 0.25, tap = 0.18,
+	spell = 0.4, trigger = 0.85, commander = 1.3, response = 1.2,
+}
 const IMPORTANT := ["turn", "your_turn", "win", "lose", "commander"]  # the music steps back for these
-const VARY := {card = 0.08, page = 0.045, heavy = 0.04, attack = 0.06, damage = 0.06, death = 0.04, spell = 0.04}  # so that repeats do not tire
+const VARY := {impact = 0.07, summon = 0.04, card = 0.08, page = 0.045, heavy = 0.04, attack = 0.06, damage = 0.06, death = 0.04, spell = 0.04}  # so that repeats do not tire
 const FOLDER := "user://music"
 const SHIPPED := "res://music/songs.json"
 const FADE := 5.0  # seconds from one song into the next
@@ -121,12 +130,16 @@ func _process(delta: float) -> void:
 func play(name: String) -> void:
 	var p: AudioStreamPlayer = _sounds.get(name)
 	var now := Time.get_ticks_msec() / 1000.0
-	if p == null or p.stream == null or now - _last.get(name, -2.0) < {"incoming":0.85,"heavy":0.38,"page":0.13,"attack":0.55,"block":0.42,"damage":0.22,"card":0.25,"tap":0.18,"spell":0.4,"trigger":0.85,"commander":1.3,"response":1.2}.get(name,GAP): return
+	if p == null or p.stream == null or now - _last.get(name, -2.0) < COOLDOWN.get(name, GAP): return
 	_last[name] = now
 	if OS.has_environment("ATELIER_MATCH"): print("CUE ",now," ",name)
 	var by: float = VARY.get(name, 0.0)
 	p.pitch_scale = randf_range(1 - by, 1 + by)
 	p.play()
+	# Let the rising shimmer lead into the landing. Shared cooldowns keep a mass
+	# block or simultaneous damage from stacking multiple bass hits.
+	if name == "commander": play("summon")
+	elif name in ["heavy", "block"]: play("impact")
 	if name in IMPORTANT: duck(p.stream.get_length() * 0.6)
 
 

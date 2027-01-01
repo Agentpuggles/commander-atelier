@@ -5,8 +5,14 @@ const Words := preload("res://src/hud_words.gd")
 const SPARKS := [Color(1, 0.8, 0.25), Color(1, 0.4, 0.35), Color(0.45, 0.78, 1), Color(0.55, 1, 0.55), Color(1, 0.6, 0.95)]
 
 var hud
+const WHY := {"damage from generals": "21 damage from one commander", "life total reached 0": "no life left", "empty library": "had no card left to draw",
+	"poison counters": "10 poison counters"}
+
 var panel := PanelContainer.new()
 var shown := ""
+var tale = preload("res://src/hud_tale.gd").new(self)
+var _cast := [0, 0, 0, 0]       ## spells everybody cast
+var _led := [0, 0, 0, 0]        ## and how often a commander
 var _fates := {}
 var _hit := {n = 0}
 var _bursts: Array = []
@@ -27,6 +33,9 @@ func forget() -> void:
 	shown = ""
 	panel.visible = false
 	_fates.clear()
+	_cast = [0, 0, 0, 0]
+	_led = [0, 0, 0, 0]
+	tale.forget()
 	_hit = {n = 0}
 	_bursts.clear()
 	set_process(false)
@@ -39,7 +48,7 @@ func remember(lines: Array) -> void:
 		var line := Words.clean(str(raw))
 		for p in Forge.state.get("players", []):
 			if line.begins_with(str(p.name) + " has lost "):
-				_fates[p.name] = line.substr(str(p.name).length() + 10).trim_prefix("because of ").trim_prefix("because ")
+				_fates[p.name] = _why(line.substr(str(p.name).length() + 10))
 		if line.contains(" combat damage to ") and line.contains(" deals "):
 			var name := line.get_slice(" deals ", 0)
 			var n := int(line.get_slice(" deals ", 1))
@@ -49,7 +58,26 @@ func remember(lines: Array) -> void:
 				_hit = {n = n, name = name, to = to}
 
 
+## Forge's reason in plain words.
+static func _why(text: String) -> String:
+	for w in WHY: if text.contains(w): return WHY[w]
+	return text.trim_prefix("because of ").trim_prefix("because ").trim_prefix("due to ")
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and is_instance_valid(tale) and tale.get_parent() == null: tale.free()
+
+
+## One play, as the reader wrote it down.
+func played(e: Dictionary) -> void:
+	var seat := int(e.get("seat", -1))
+	if e.get("kind", "") != "cast" or seat < 0 or seat > 3: return
+	_cast[seat] += 1
+	if int(Forge.cards.get(e.get("h", ""), {}).get("cmd", 0)) > 0: _led[seat] += 1
+
+
 func show_state(s: Dictionary) -> void:
+	tale.note(s)
 	var now := ""
 	var me: Dictionary = s.players[0]
 	var winner := str(s.get("winner", ""))
@@ -79,6 +107,7 @@ func gone(why: String) -> void:
 
 
 func _open(kind: String, title: String, below: String) -> void:
+	if tale.get_parent(): tale.get_parent().remove_child(tale) # it is kept for the next time
 	UI.empty(panel)
 	var won := kind == "won"
 	var look := UI.box(Color(0.10, 0.08, 0.04, 0.95) if won else UI.NIGHT, UI.GOLD if won else Color(UI.GOLD, 0.5), 16, 28)
@@ -87,9 +116,9 @@ func _open(kind: String, title: String, below: String) -> void:
 	look.shadow_size = 40 if won else 16
 	panel.add_theme_stylebox_override("panel", look)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
+	v.add_theme_constant_override("separation", 10)
 	panel.add_child(v)
-	var big := UI.label(title, 76 if won else 46, UI.GOLD if kind != "crashed" and kind != "gone" else UI.BAD)
+	var big := UI.title(title, 70 if won else 48, UI.GOLD if kind != "crashed" and kind != "gone" else UI.BAD)
 	big.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(big)
 	var text := UI.label(below, 19)
@@ -98,9 +127,7 @@ func _open(kind: String, title: String, below: String) -> void:
 	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(text)
 	if kind in ["won", "lost", "draw", "out"]:
-		for p in Forge.state.players:
-			if _fates.has(p.name):
-				_fate(v, ("You" if p == Forge.state.players[0] else str(p.name)) + ": " + str(_fates[p.name]))
+		_recap(v)
 		if _hit.has("name"): _fate(v, "Your hardest hit: %s, %d to %s" % [_hit.name, _hit.n, _hit.to], UI.GOLD)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -127,6 +154,42 @@ func close() -> void:
 	panel.visible = false
 
 
+## The game at a glance: everybody's life over the turns, and a line about each player.
+func _recap(v: VBoxContainer) -> void:
+	if tale.tale.size() > 2:
+		var head := UI.label("Life, turn by turn", 14, UI.DIM)
+		v.add_child(head)
+		tale.custom_minimum_size = Vector2(720, clampf(size.y * 0.23, 120, 220))
+		tale.queue_redraw()
+		v.add_child(tale)
+	var g := GridContainer.new()
+	g.columns = 5
+	g.add_theme_constant_override("h_separation", 18)
+	g.add_theme_constant_override("v_separation", 3)
+	for t in ["", "Player", "Life", "Spells", "How it ended"]: g.add_child(UI.label(t, 13, UI.DIM))
+	var players: Array = Forge.state.players
+	for seat in players.size():
+		var p: Dictionary = players[seat]
+		var key := Panel.new()
+		key.custom_minimum_size = Vector2(11, 11)
+		key.size_flags_vertical = SIZE_SHRINK_CENTER
+		key.add_theme_stylebox_override("panel", UI.box(tale.color(seat), Color.TRANSPARENT, 6, 0))
+		g.add_child(key)
+		var lost: bool = p.get("lost", false)
+		var out: int = tale.out(seat)
+		var fate: String = ("Out in turn %d" % out if out > 0 else "Out") + (": " + str(_fates[p.name]).trim_suffix(".") if _fates.has(p.name) else "") if lost \
+			else "Won the game" if str(Forge.state.get("winner", "")) == str(p.name) else "Lost" if Forge.state.get("over", false) and str(Forge.state.get("winner", "")) != "" else "Still in the game"
+		var cells := [UI.label("You" if seat == 0 else str(p.name), 16), UI.label("–" if lost else str(int(p.life)), 16),
+			UI.label(str(_cast[seat]) + ("  (commander ×%d)" % _led[seat] if _led[seat] > 0 else ""), 16), UI.label(fate, 16, UI.DIM if lost else UI.GOLD)]
+		cells[0].add_theme_font_override("font", UI.font("strong"))
+		cells[3].text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		cells[3].custom_minimum_size.x = 440
+		cells[3].tooltip_text = fate
+		cells[3].mouse_filter = MOUSE_FILTER_PASS
+		for c in cells: g.add_child(c)
+	v.add_child(g)
+
+
 func _fate(v: VBoxContainer, text: String, color := UI.DIM) -> void:
 	var l := UI.label(text, 17, color)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -137,7 +200,7 @@ func _fate(v: VBoxContainer, text: String, color := UI.DIM) -> void:
 
 func place() -> void:
 	panel.pivot_offset = panel.size / 2
-	panel.position = Vector2((size.x - panel.size.x) / 2, maxf(90, size.y * 0.4 - panel.size.y / 2))
+	panel.position = Vector2((size.x - panel.size.x) / 2, clampf(size.y * 0.42 - panel.size.y / 2, 8, maxf(8, size.y - panel.size.y - 8)))
 
 
 # ---- Fireworks ----

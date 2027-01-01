@@ -10,7 +10,42 @@ const GOOD := Color(0.5, 0.88, 0.55)
 const BAD := Color(1, 0.5, 0.4)
 
 static var _token: RegEx
+static var _fonts := {}
 static var _round: ShaderMaterial
+
+
+## The letters: "display" for names and numbers that matter, "text" to read, "strong" for buttons.
+static func font(name: String) -> Font:
+	if not _fonts.has(name):
+		var f: FontFile = load("res://assets/fonts/%s.ttf" % name)
+		f.fallbacks = [ThemeDB.fallback_font] # for signs like the star
+		_fonts[name] = f
+	return _fonts[name]
+
+
+## The same for the table, where letters are seen from all distances.
+static func solid(name: String) -> Font:
+	var key := name + "/3d"
+	if not _fonts.has(key):
+		var f: FontFile = font(name).duplicate()
+		f.generate_mipmaps = true
+		_fonts[key] = f
+	return _fonts[key]
+
+
+static func display() -> Font:
+	return solid("display")
+
+
+## Letters with air between them, in parts of their size.
+static func spaced(by: float, name := "display", size := 72, for_table := true) -> Font:
+	var key := "%s/%.2f/%d/%s" % [name, by, size, for_table]
+	if not _fonts.has(key):
+		var v := FontVariation.new()
+		v.base_font = solid(name) if for_table else font(name)
+		v.spacing_glyph = roundi(by * size)
+		_fonts[key] = v
+	return _fonts[key]
 
 
 static func box(color: Color, border := Color.TRANSPARENT, round := 10, pad := 14) -> StyleBoxFlat:
@@ -26,6 +61,7 @@ static func box(color: Color, border := Color.TRANSPARENT, round := 10, pad := 1
 
 static func theme() -> Theme:
 	var t := Theme.new()
+	t.default_font = font("text")
 	t.default_font_size = 18
 	var panel := box(NIGHT, Color(GOLD, 0.45))
 	panel.shadow_color = Color(0, 0, 0, 0.35)
@@ -40,7 +76,9 @@ static func theme() -> Theme:
 		t.set_stylebox("pressed", kind, box(Color(0.09, 0.10, 0.17), GOLD, 8, 10))
 		t.set_stylebox("disabled", kind, box(Color(0.10, 0.11, 0.15, 0.8), Color(1, 1, 1, 0.06), 8, 10))
 		t.set_stylebox("focus", kind, StyleBoxEmpty.new())
+		t.set_font("font", kind, font("strong"))
 		t.set_color("font_color", kind, TEXT)
+		t.set_color("font_hover_color", kind, Color.WHITE)
 		t.set_color("font_disabled_color", kind, Color(1, 1, 1, 0.28))
 	for kind in ["LineEdit", "TextEdit"]:
 		t.set_stylebox("normal", kind, box(Color(0.02, 0.025, 0.05), Color(GOLD, 0.3), 8, 9))
@@ -67,6 +105,33 @@ static func label(text := "", size := 18, color := TEXT) -> Label:
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	return l
+
+
+## Names and headings, in the letters of the title.
+static func title(text: String, size := 26, color := GOLD) -> Label:
+	var l := label(text, size, color)
+	l.add_theme_font_override("font", font("display"))
+	return l
+
+
+## The key that does the same, as a small cap at the right end of a button.
+static func key(b: Button, name: String) -> void:
+	var cap := Label.new()
+	cap.text = name
+	cap.add_theme_font_override("font", font("strong"))
+	cap.add_theme_font_size_override("font_size", 12)
+	cap.add_theme_color_override("font_color", Color(1, 1, 1, 0.62))
+	var look := box(Color(0, 0, 0, 0.24), Color(1, 1, 1, 0.24), 4, 0)
+	look.content_margin_left = 6
+	look.content_margin_right = 6
+	look.border_width_bottom = 2
+	cap.add_theme_stylebox_override("normal", look)
+	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(cap)
+	cap.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	cap.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	cap.grow_vertical = Control.GROW_DIRECTION_BOTH
+	cap.offset_right = -9
 
 
 static func button(text: String, does: Callable, color = null) -> Button:

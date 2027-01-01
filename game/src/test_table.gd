@@ -112,9 +112,10 @@ func _check() -> void:
 	await _camera_controls()
 	_reader_filter()
 	_combat_checks()
+	_tale()
 	_updates()
 	await _scrolled_vote()
-	_hand_inspection()
+	await _hand_inspection()
 
 
 func _inspect_key(code: Key, pressed: bool) -> void:
@@ -180,6 +181,32 @@ func _hand_inspection() -> void:
 	hud.reader.inspect(hidden.h)
 	ok(hud.reader.shown.is_empty() and hud.reader.history.is_empty(),"Inspection neither exposes other hands nor adds history")
 	table.hover = ""
+	a.type = "Creature — Bird"
+	a.text = "Flying"
+	Forge.cards[b.h] = b
+	Forge.state.prompt.can = [b.h]
+	hud.show_pile(0, "hand")
+	var browser = hud._choice
+	ok(browser._count.text == "2 of 2", "Search only your hand")
+	browser._search.grab_focus()
+	browser._search.edit()
+	for letter in "FLY bird":
+		var typed := InputEventKey.new()
+		typed.pressed = true
+		typed.keycode = letter.to_upper().unicode_at(0)
+		typed.unicode = letter.unicode_at(0)
+		get_viewport().push_input(typed)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok(browser._count.text == "1 of 2", "Match rules and type together")
+	browser._highlighted.button_pressed = true
+	ok(browser._no_matches.visible, "Explain an empty search")
+	Forge.state.prompt.can = [a.h]
+	browser.show_prompt(Forge.prompt())
+	ok(browser._search.is_editing() and browser._search.caret_column == 8, "Keep typing across a prompt update")
+	ok(browser._count.text == "1 of 2" and browser._highlighted.button_pressed and browser._search.text == "FLY bird", "Refresh highlights without losing filters")
+	browser.look(1, "hand")
+	ok(browser._tiles.is_empty(), "Never browse another hand")
 	hud.queue_free()
 
 
@@ -232,7 +259,7 @@ func _updates() -> void:
 
 func _combat_checks() -> void:
 	table.clear()
-	var a := card(1,"battlefield","creature",{attacks="0"})
+	var a := card(1,"battlefield","creature",{attacks="0",combatTraits=["Flying", "Double strike"]})
 	var b := card(1,"battlefield","creature",{attacks="0"})
 	var guard := card(0,"battlefield","creature",{blocks=a.h,blocking=[a.h,b.h]})
 	game([a,b,guard])
@@ -249,6 +276,37 @@ func _combat_checks() -> void:
 	game(attackers)
 	var incoming := Table.Combat.incoming(Table.Combat.lanes(Forge.cards))
 	ok(incoming.count==2 and incoming.power==6 and not incoming.unknown,"Incoming power excludes blocked creatures, other players and defender cards")
+	var panel := Table.Combat.new(null)
+	add_child(panel)
+	Forge.state.players[0].life = 6
+	panel.update_fight(Forge.state, {})
+	ok(panel._incoming.text.contains("Risk"), "Compare unblocked power to life")
+	Forge.state.players[0].life = 7
+	panel.update_fight(Forge.state, {})
+	ok(not panel._incoming.text.contains("Risk"), "Refresh risk on life-only changes")
+	ok(panel._list.get_child(0).text.contains(guard.pt), "Show blocker stats")
+	ok(panel._list.get_child(0).text.contains("Flying · Double strike"), "Show active combat abilities")
+	a.combatTraits = ["Menace"]
+	var lone := Table.Combat.lone_block(Forge.cards)
+	ok(lone == {attacker=a.h, blocker=guard.h}, "Menace needs more than one blocker")
+	panel.update_fight(Forge.state, {kind="Block", chosen=[a.h]})
+	ok(panel._list.get_child(0).text.contains("Needs 2+ blockers"), "Explain incomplete menace blocks")
+	var second_guard := card(0, "battlefield", "creature", {blocks=a.h})
+	Forge.cards[second_guard.h] = second_guard
+	ok(Table.Combat.lone_block(Forge.cards).is_empty(), "Two blockers satisfy menace")
+	panel.queue_free()
+	var hit := {at_you=true, traits=["Double strike"], pt="5/5", guards=[], resistance=[], prior=11}
+	var estimate := Table.Combat.incoming([hit])
+	ok(estimate.damage == 10 and estimate.commander, "Double strike can reach 21 on one commander")
+	hit.guards = ["3/4", "2/2"]
+	hit.resistance = [3,2]
+	ok(Table.Combat.projected(hit) == 0, "A blocked double striker without trample does not hit the player")
+	hit.traits.append("Trample")
+	ok(Table.Combat.projected(hit) == 5, "Trample subtracts remaining toughness across both hits")
+	hit.traits.append("Deathtouch")
+	ok(Table.Combat.projected(hit) == 8, "Deathtouch assigns one damage per blocker")
+	hit.resistance = [-1]
+	ok(Table.Combat.incoming([hit]).unknown, "Avoid guessing an unknown blocker's toughness")
 	attackers[4].pt = "*/6"
 	ok(Table.Combat.incoming(Table.Combat.lanes(Forge.cards)).unknown,"Do not guess variable power")
 	for name in ["incoming","heavy","page"]:
@@ -532,6 +590,12 @@ func _hands_on() -> void:
 		_mouse(_on_screen(c.h), true)
 		_mouse(_on_screen(c.h), false)
 	ok(got.clicked == [a.h, b.h, t1.h, theirs.h], "clicks reach %s" % [got.clicked])
+	# What is attached sticks out far enough to be clicked on its own.
+	got.clicked.clear()
+	var strip := table.camera.unproject_position(table.nodes[a.h].goal.origin + Vector3(0, 0, -(Card.H / 2 + 0.2) * table.big))
+	_mouse(strip, true)
+	_mouse(strip, false)
+	ok(got.clicked == [aura.h], "a click on the attached card reaches %s" % [got.clicked])
 	# Drag one: it stays there, also when others come.
 	var to := table.camera.unproject_position(Vector3(-12, 0, 8))
 	_drag(_on_screen(a.h), to)
@@ -817,6 +881,77 @@ func _reader_filter() -> void:
 	reader.free()
 
 
+## The notes for the panel at the end.
+func _tale() -> void:
+	game([card(0, "hand")])
+	var hud := Hud.new()
+	hud.table = table
+	add_child(hud)
+	var tale = hud.end.tale
+	for turn in [1, 1, 2, 3]:
+		Forge.state.turn = turn
+		Forge.state.players[2].life = 40 - turn * 20
+		Forge.state.players[2].lost = turn > 1
+		tale.note(Forge.state)
+	ok(tale.tale.size() == 3, "one row for every turn, not %d" % tale.tale.size())
+	ok(tale.out(2) == 2 and tale.out(1) == 0, "the turn a player went out")
+	ok(tale.tale[-1].life[2] == 0, "life below nothing in the chart")
+	ok(hud.end._why("due to accumulation of 21 damage from generals") == "21 damage from one commander", "the reason in plain words")
+	ok(hud.end._why("due to effect of spell 'Door to Nothingness'") == "effect of spell 'Door to Nothingness'", "a reason without its own words")
+	hud.sheet.open("view")
+	ok(hud.sheet.panel.get_combined_minimum_size().y < 810, "View settings fit the viewport")
+	hud.sheet.close()
+	var feed = hud.feed
+	Forge.state.players[2].life = 40
+	Forge.state.players[2].lost = false
+	feed.add(["Start"], [])
+	Forge.state.players[2].life = 34
+	feed.add(["First hit"], [])
+	Forge.state.turn += 1
+	feed.add(["Next turn"], [])
+	feed.toggle()
+	feed._previous.pressed.emit()
+	ok(feed._changes.text.contains("-6 (34)") and feed._all.get_child_count() == 2, "Review a turn and its life changes")
+	Forge.state.players[1].life = 42
+	feed.add(["Gain"], [])
+	ok(feed._changes.text.contains("-6 (34)"), "Keep previous turn while live play advances")
+	feed._live.pressed.emit()
+	ok(feed._changes.text.contains("+2 (42)") and feed._all.get_child_count() == 2, "Return to latest turn")
+	feed.toggle()
+	hud.follow_turn = true
+	Forge.state.active = 2
+	hud._follow_player()
+	ok(table.focus_seat == 2, "Follow active mat")
+	for player in 4:
+		table.focus(player)
+		var view := table._view(false)
+		ok(view.basis.x.dot(Table.seat_frame(player).basis.x) > 0.999, "Face the focused player's cards upright")
+	var data := hud.report_state()
+	ok(not data.has("token") and not data.players[0].has("name") and data.battlefield.is_empty(), "Reports omit player names and hand contents")
+	table.focus(3)
+	hud._follow_player()
+	ok(table.focus_seat == 3, "Manual focus lasts through the turn")
+	Forge.state.prompt.kind = "Block"
+	hud._follow_player()
+	ok(table.focus_seat == 0, "Return to blockers")
+	hud.follow_turn = false
+	# Tab shows the whole table for as long as it is held.
+	table.focus(0)
+	table.orbit(Vector2(40, -50))
+	table.move_view(Vector2.RIGHT, 0.1)
+	var saved := table.save_view()
+	for down in [true, false]:
+		var tab := InputEventKey.new()
+		tab.keycode = KEY_TAB
+		tab.pressed = down
+		Input.parse_input_event(tab)
+		Input.flush_buffered_events()
+		hud._look_up()
+		ok(table.focus_seat == (-1 if down else 0), "Tab %s" % ("shows all four mats" if down else "goes back to your mat"))
+	ok(saved == table.save_view(), "Tab restores pan, tilt and zoom")
+	hud.free()
+
+
 # ---- Pictures ----
 
 func _load_pictures() -> void:
@@ -830,6 +965,42 @@ func _load_pictures() -> void:
 			_pics.append("/img/" + f)
 
 
+## A made-up game from the first turn to the last, for the panel at the end.
+func _story(hud, last: int, lost: Array) -> void:
+	var life := [40, 40, 40, 40]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	for turn in range(1, last + 1):
+		for seat in 4:
+			if life[seat] > 0 and turn > 4 and rng.randf() < 0.5: life[seat] += rng.randi_range(-7, 2)
+			if lost[seat] == turn: life[seat] = -2
+			Forge.state.players[seat].life = life[seat]
+			Forge.state.players[seat].lost = lost[seat] > 0 and turn >= lost[seat]
+		if lost[0] == 0: life[0] = maxi(life[0], 6)
+		Forge.state.turn = turn
+		hud.end.tale.note(Forge.state)
+		hud.end.played({kind = "cast", seat = turn % 4, h = ""})
+
+
+func _recap(folder: String, scene: String) -> void:
+	game(board(0, 12) + board(2, 12), {phase = "Main phase, precombat"})
+	var hud := Hud.new()
+	hud.table = table
+	add_child(hud)
+	for i in 4: Forge.state.players[i].name = ["Hanna", "Rowan", "Sage", "Iris"][i]
+	_story(hud, 38, [0, 21, 38, 33] if scene == "won" else [27, 21, 0, 0])
+	hud.end._fates = {Rowan = "Sage hit for lethal damage.", Iris = "Tried to draw from an empty library.", Hanna = "21 damage from one commander."}
+	if scene == "won": Forge.state.merge({over = true, winner = "Hanna"}, true)
+	hud.show_state({})
+	await get_tree().create_timer(1.6).timeout
+	var mouse := InputEventMouseMotion.new()
+	mouse.position = Vector2(430, 60)
+	hud.end.tale._gui_input(mouse)
+	for i in 3: await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [folder, scene])
+	hud.queue_free()
+
+
 func _picture(folder: String, scene: String) -> void:
 	table.clear()
 	var list := []
@@ -841,6 +1012,9 @@ func _picture(folder: String, scene: String) -> void:
 		await get_tree().create_timer(1.8).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [folder,scene])
+		return
+	if scene in ["won", "out"]:
+		await _recap(folder, scene)
 		return
 	var n: int = {mat = 6, few = 9, full = 20, crowd = 40, fight = 16, menu = 6, low = 16}.get(scene, 12)
 	for seat in 4: list += board(seat, n)

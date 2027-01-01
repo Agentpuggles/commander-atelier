@@ -7,6 +7,30 @@ extends "res://src/test.gd"
 
 var _friends
 var _began := false
+var _connected := true
+var _shot_report := false
+
+
+func _observe(_update: Dictionary) -> void:
+	if Forge.state.is_empty(): return
+	if Forge.hosting:
+		var online := bool(Forge.state.players[1].get("connected", true))
+		if online != _connected:
+			_connected = online
+			print("GUEST_CONNECTED ", online, " turn ", Forge.state.turn)
+			_shoot("rejoined" if online else "disconnected", 0.8)
+	if not _shot_report and int(Forge.state.turn) >= 3 and OS.has_environment("ATELIER_REPORT_TEST"):
+		_shot_report = true
+		_hud.save_report()
+	if int(Forge.state.turn) >= 3 and OS.get_environment("VC_LOBBY") == "join" and OS.has_environment("ATELIER_REJOIN_TEST") and Forge.prompt().get("kind","wait") != "wait":
+		print("TEST GUEST EXIT ", Forge.state.turn, " latency ", Forge.latency())
+		set_process(false)
+		# Shut down the test window without an explicit leave or crash-marker cleanup.
+		_main._closing = true
+		get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST)
+		await get_tree().create_timer(0.25).timeout
+		get_tree().quit(0)
+
 
 
 func _ready() -> void:
@@ -26,11 +50,15 @@ func _ready() -> void:
 	Forge.left.connect(func(t): _tell("left: " + t); _finish())
 	Forge.entered.connect(func(): _began = true; _tell("in the game"))
 	Forge.entered.connect(_compare)
+	Forge.changed.connect(_observe)
 	Forge.lobby_changed.connect(func(): _tell("lobby: " + str(Forge.lobby.get("seats", []).map(func(s): return "%s/%s/%s%s" % [s.name, s.commander, "ready" if s.ready else "-", "" if s.connected else "/gone"]))))
 	match OS.get_environment("VC_LOBBY"):
 		"host": _host()
 		"join": _join()
 		"again": _again()
+		"recover":
+			if await _until(func(): return _began, 90, "automatic return to seat"):
+				_tell("AUTO RETURN seat %d latency %d" % [int(Forge.lobby.you), Forge.latency()])
 		"menu": _pages()
 
 
@@ -69,7 +97,7 @@ func _host() -> void:
 	if not await _until(func(): return is_instance_valid(_friends._address), 5, "the help"): return
 	_friends._address.text = OS.get_environment("VC_ADDRESS") if OS.has_environment("VC_ADDRESS") else "127.0.0.1:%d" % Forge.door()
 	_friends._show_line()
-	_tell("invite: " + _friends._line.text)
+	_tell("Opened local UDP port %d" % Forge.door())
 	var f := FileAccess.open(OS.get_environment("VC_INVITE"), FileAccess.WRITE)
 	f.store_string(_friends._line.text)
 	f.close()
@@ -111,7 +139,7 @@ func _join() -> void:
 	if not await _until(_own_decks, 90, "Forge"): return
 	_main.menu.open("join")
 	_friends._join_name.text = OS.get_environment("VC_NAME") if OS.has_environment("VC_NAME") else "Fenna"
-	for wrong in ["hello", "127.0.0.1:1 ABCDEF", FileAccess.get_file_as_string(file).left(-3)]:
+	for wrong in ([] if OS.has_environment("ATELIER_REJOIN_TEST") else ["hello", "127.0.0.1:1 ABCDEF", FileAccess.get_file_as_string(file).left(-3)]):
 		_friends._paste.text = wrong
 		await _friends._join()
 		_tell("\"%s\" -> %s" % [wrong, _friends._join_said.text])
@@ -141,10 +169,10 @@ func _pages() -> void:
 	_friends._name.text = "Hanna"
 	for page in ["", "alone", "friends", "host", "join", "decks", "settings"]:
 		menu.open(page)
-		await _shoot("menu_" + (page if page != "" else "home"), 0.5)
+		await _shoot("menu_" + (page if page != "" else "home"), 1.6 if page in ["", "alone", "decks"] else 0.4)
 	menu.open("alone")
 	menu._deck_button.pressed.emit()
-	await _shoot("menu_pick", 0.5)
+	await _shoot("menu_pick", 1.2)
 	menu.shut()
 	menu.open("host")
 	_friends._preset(2)

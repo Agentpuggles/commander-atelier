@@ -20,6 +20,10 @@ var _grid: HFlowContainer
 var _scroll: ScrollContainer
 var _pile := [0, ""]
 var _fits := 0
+var _search: LineEdit
+var _highlighted: CheckBox
+var _count: Label
+var _no_matches: Label
 
 
 func _init(of) -> void:
@@ -197,10 +201,15 @@ func _build(p: Dictionary, kind: String, others: Array, hands: Array) -> void:
 static func title(raw: String) -> String:
 	var out := []
 	for l in Words.clean(raw).split("\n"):
+		# "Tester activated Abrade - Choose a mode": the card is what matters.
+		if l.contains(" activated ") and l.contains(" - Choose "): l = l.get_slice(" activated ", 1).replace(" - Choose ", ": choose ")
 		if l == "Choose optional costs": l = "Pay more for an extra?"
 		if l.begins_with("(first = ") and l.ends_with(")"): l = "The first one you click: %s." % l.trim_prefix("(first = ").trim_suffix(")").to_lower()
 		out.append(l.replace("(first = lowest)", "The first one ends up lowest.").replace("(first = top)", "The first one ends up on top."))
 	return "\n".join(out)
+
+
+const COLORS := {white = "W", blue = "U", black = "B", red = "R", green = "G", colorless = "C"}
 
 
 static func single(p: Dictionary) -> bool:
@@ -245,6 +254,7 @@ func _option_tile(o: Dictionary, n: int, wide := 300.0) -> Control:
 		card.words = str(o.label).to_lower()
 		return card
 	var label := Words.clean(str(o.label))
+	if COLORS.has(label.to_lower()): label = "{%s}  %s" % [COLORS[label.to_lower()], label.capitalize()]
 	var tile := Tile.new(label if label != "" else str(o.label), "", wide)
 	var tip := str(o.get("tip", ""))
 	if tip != "":
@@ -381,6 +391,18 @@ func close_look() -> void:
 	hud.refresh()
 
 
+func _filter_pile() -> void:
+	var terms := Array(_search.text.to_lower().split(" ", false))
+	var shown := 0
+	for tile in _tiles:
+		tile.visible = (not _highlighted.button_pressed or tile._usable) and terms.all(
+			func(term): return tile.words.contains(term))
+		if tile.visible: shown += 1
+	_count.text = "%d of %d" % [shown, _tiles.size()]
+	_no_matches.visible = shown == 0
+	_scroll.scroll_vertical = 0
+
+
 func _look(open: bool) -> void:
 	var seat: int = _pile[0]
 	var zone: String = _pile[1]
@@ -392,8 +414,14 @@ func _look(open: bool) -> void:
 		if o.has("h"): can.append(o.h)
 	if zone=="battlefield" and Forge.prompt().get("kind","wait") in ["Attack","Block","SelectEntitiesFromList"] and can.is_empty():
 		for c in list: can.append(c.h)
-	var key := JSON.stringify([_pile, list.map(func(c): return c.h), can.filter(func(h): return h is String and list.any(func(c): return c.h == h))])
+	var key := JSON.stringify([_pile, list.map(func(c):
+		return [c.h, c.name, c.get("type", ""), c.get("text", ""), c.get("tapped", false), c.h in can])])
 	if not open and key == _key: return
+	var keep := not open and looking and is_instance_valid(_search)
+	var query := _search.text if keep else ""
+	var caret := _search.caret_column if keep else 0
+	var typing := keep and _search.is_editing()
+	var only := keep and _highlighted.button_pressed
 	_key = key
 	looking = true
 	var who := "Your" if seat == 0 else str(Forge.state.players[seat].name) + "'s"
@@ -402,10 +430,35 @@ func _look(open: bool) -> void:
 		v.add_child(UI.label("• In overflow     ↷ Tapped     Highlighted cards are available now",15,UI.GOLD))
 	var tabs := HBoxContainer.new()
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
-	for l in LOOKS:
+	var zones := LOOKS + [["hand", "Hand"]] if seat == 0 else LOOKS
+	for l in zones:
 		var n := Forge.cards.values().filter(func(c): return int(c.seat) == seat and c.zone == l[0]).size()
 		tabs.add_child(UI.button("%s (%d)" % [l[1], n], func(): look(seat, l[0]), Color(0.36, 0.27, 0.12) if l[0] == zone else null))
 	v.add_child(tabs)
+	_search = null
+	if not list.is_empty():
+		var filters := HBoxContainer.new()
+		_search = LineEdit.new()
+		_search.placeholder_text = "Search name, type or rules"
+		_search.clear_button_enabled = true
+		_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_search.text = query
+		_search.text_changed.connect(func(_value): _filter_pile())
+		filters.add_child(_search)
+		_count = UI.label("", 16, UI.GOLD)
+		_count.custom_minimum_size.x = 86
+		_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		filters.add_child(_count)
+		_highlighted = CheckBox.new()
+		_highlighted.text = "Highlighted only"
+		_highlighted.button_pressed = only
+		_highlighted.toggled.connect(func(_value): _filter_pile())
+		filters.add_child(_highlighted)
+		v.add_child(filters)
+		if typing:
+			_search.grab_focus()
+			_search.edit()
+			_search.caret_column = caret
 	_grid_for(v, maxi(list.size(), 4))
 	if list.is_empty(): _grid.add_child(UI.label("Nothing here.", 18, UI.DIM))
 	if zone=="battlefield" and hud.table:
@@ -413,6 +466,7 @@ func _look(open: bool) -> void:
 		list.sort_custom(func(a,b): return int(a.h in can)*2+int(extras.has(a.h)) > int(b.h in can)*2+int(extras.has(b.h)))
 	for c in list:
 		var tile := _card_tile(c, maxi(list.size(), 4))
+		tile.words = ("%s %s %s" % [c.name, c.get("type", ""), c.get("text", "")]).to_lower()
 		var info := UI.label("",14)
 		info.mouse_filter = MOUSE_FILTER_IGNORE
 		info.size_flags_vertical = Control.SIZE_SHRINK_END
@@ -428,6 +482,12 @@ func _look(open: bool) -> void:
 		else: tile.pressed.connect(func():
 			close_look()
 			hud.reader.open_event({kind="inspect",seat=seat,card=c},true))
+	if not list.is_empty():
+		_no_matches = UI.label("No matches. Try fewer words or turn off the filter.", 16, UI.DIM)
+		_no_matches.custom_minimum_size.y = _card_size(maxi(list.size(), 4)).y + 12
+		_no_matches.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_grid.add_child(_no_matches)
+		_filter_pile()
 	var foot := HBoxContainer.new()
 	foot.alignment = BoxContainer.ALIGNMENT_CENTER
 	for i in Forge.state.players.size():

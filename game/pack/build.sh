@@ -73,6 +73,7 @@ sed -n 's/^config\/version="\(.*\)"/\1/p' "$root/game/project.godot" > "$app/VER
 lic="$work/AppDir/licences"
 cp "$root/LICENSE" "$lic/Commander-Atelier-GPL-3.txt"; cp "$FORGE/LICENSE.txt" "$lic/Forge-GPL-3.txt"
 cp "$app/java/legal/java.base/LICENSE" "$lic/Java-GPL-2-with-classpath-exception.txt"
+cp "$root/game/assets/fonts/OFL.txt" "$lic/Noto-fonts-OFL.txt"
 git -C "$root" ls-files -z -- LICENSE README.md Play.sh scripts game bridge/src | tar -C "$root" --owner=0 --group=0 -czf "$lic/commander-atelier-source.tar.gz" --null -T -
 forge="$(basename "$jar" | sed 's/forge-gui-desktop-\(.*\)-jar-with.*/\1/')"
 . "$JDK/release"
@@ -88,6 +89,7 @@ Inside are programs by others:
 - Java (OpenJDK $JAVA_VERSION, ${IMPLEMENTOR:-OpenJDK}), GNU GPL version 2 with the classpath exception. Reduced to the modules needed, with jlink.
   Source code: https://github.com/openjdk/jdk17u   All licences: app/java/legal
 - Godot Engine, MIT licence, and the parts in it: Godot.txt. Source code: https://github.com/godotengine/godot
+- The fonts Noto Serif Display and Noto Sans, SIL Open Font License 1.1: Noto-fonts-OFL.txt
 
 This is an unofficial, free fan project, not approved, endorsed or sponsored by Wizards of the Coast or the Forge team.
 Magic: The Gathering, its card names and card pictures belong to Wizards of the Coast. Card pictures are fetched while you play and are not included.

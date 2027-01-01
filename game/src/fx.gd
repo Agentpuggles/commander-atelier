@@ -4,6 +4,7 @@ extends Node3D
 
 const MOST := 14
 const HEAVY_LOSS := 6
+const FLARE := preload("res://src/flare.gdshader")
 static var BURST: Shader = preload("res://src/burst.gdshader")
 static var DISSOLVE: Shader = preload("res://src/dissolve.gdshader")
 static var ARROW: Shader = preload("res://src/arrow.gdshader")
@@ -47,27 +48,73 @@ func ring(at: Vector3, color: Color, size := 4.0, seconds := 0.45, rays := 0.0, 
 	_show(n, seconds, func(v): m.set_shader_parameter("t", v))
 
 
+## One billboard per impact. All streaks share a single draw, with no particle nodes.
+func flare(at: Vector3, color: Color, diameter: float, seconds: float, hollow := false) -> void:
+	if not _room(): return
+	var flash := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * diameter
+	flash.mesh = quad
+	flash.position = at
+	flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var material := ShaderMaterial.new()
+	material.shader = FLARE
+	material.set_shader_parameter("tint", color)
+	material.set_shader_parameter("hollow", hollow)
+	material.set_shader_parameter("seed", randf_range(0.0, 38.0))
+	flash.material_override = material
+	_show(flash, seconds, func(t): material.set_shader_parameter("progress", t))
+
+
 ## One pulse per affected life dial, even when an army hits at once.
 func life_change(at: Vector3, delta: int) -> void:
 	if not _room() or delta == 0: return
 	if delta > 0:
 		ring(at, Color("66edc2ac"), 3.8, 0.52, 0.24, at.y)
 	elif delta <= -HEAVY_LOSS:
+		flare(at, Color("ff9a42"), 8.5, 0.68, true)
 		ring(at, Color("ff823ace"), 5.4, 0.48, 0.85, at.y)
 		sparks(at, Color("ffae58"), 12)
+	elif delta <= -2:
+		flare(at, Color("ff9457bb"), 6.0, 0.46, true)
 
 
 func clash(at: Vector3) -> void:
 	if not _room(): return
+	flare(at, Color("a1eaff"), 4.8, 0.38)
 	ring(at, Color("87daff"), 3.0, 0.32, 0.62, at.y)
 	sparks(at, Color("b1eaff"), 7)
+
+
+## Coloured light that falls on the cards and the cloth around, and goes out.
+func glow(at: Vector3, color: Color, strength: float, seconds: float) -> void:
+	if not _room(): return
+	var l := OmniLight3D.new()
+	l.light_color = color.lerp(Color.WHITE, 0.25)
+	l.omni_range = 9.0
+	l.light_specular = 0.2
+	l.position = Vector3(at.x, 2.6, at.z)
+	l.light_energy = 0.0
+	_show(l, seconds, func(v): l.light_energy = strength * minf(v * 9.0, 1.0) * pow(1.0 - v, 1.6))
+
+
+## Something heavy comes down.
+func thump(at: Vector3, color: Color, power: int) -> void:
+	if not _room(): return
+	var much := clampf((power - 4) / 6.0, 0.0, 1.0)
+	flare(at + Vector3.UP * 0.35, Color("ffd399"), 5.0 + much * 2.5, 0.51)
+	ring(at, Color(color.lerp(Color(1, 0.85, 0.6), 0.5), 0.5), 4.4 + 2.6 * much, 0.42, 0.45)
+	sparks(at, Color("e6c79a"), 8 + int(8 * much))
 
 
 ## A commander comes to the table.
 func flourish(at: Vector3, color: Color) -> void:
 	if not _room():
 		return
+	flare(at + Vector3.UP * 0.45, Color("ffcc72"), 10.0, 0.84)
 	ring(at, Color(color, 0.55), 7.0, 0.55, 0.6)
+	ring(at, Color(color.lerp(Color.WHITE, 0.55), 0.42), 11.0, 0.95, 0.25)
+	glow(at, color, 7.0, 0.9)
 	var n := MeshInstance3D.new()
 	var c := CylinderMesh.new()
 	c.top_radius = 1.5

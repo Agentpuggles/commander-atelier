@@ -8,6 +8,7 @@ import forge.game.card.CardView;
 import forge.game.event.GameEvent;
 import forge.game.event.GameEventPlayerControl;
 import forge.game.phase.PhaseType;
+import forge.game.keyword.Keyword;
 import forge.game.player.PlayerView;
 import forge.game.spellability.StackItemView;
 import forge.game.zone.ZoneType;
@@ -568,6 +569,14 @@ final class Seat implements IRemote, Dialogs.Asker {
         return address;
     }
 
+    /** A card to choose that is not on the table: what it is, and its picture. Only for one you may see. */
+    private void look(Map<String, Object> o, CardView c) {
+        var state = c.getCurrentState();
+        String type = String.valueOf(state.getType()), text = state.getOracleText() == null ? "" : state.getOracleText().replace("\\n", "\n");
+        o.put("tip", type + "\n" + text);
+        if (!c.isFaceDown() && state.getState() != CardStateName.FaceDown && !state.getName().isEmpty()) o.put("img", picture(state, type, text, ""));
+    }
+
     private Map<String, Object> describe(CardView c, String handle, String zone, int seat, int index,
                                          Map<PlayerView, Integer> seatOf, GameView view, boolean visible) {
         var m = new LinkedHashMap<String, Object>();
@@ -613,7 +622,19 @@ final class Seat implements IRemote, Dialogs.Asker {
             var combat = view.getCombat();
             if (combat != null) {
                 if (combat.isAttacking(c)) {
+                    // Current abilities include effects granted or removed since the card was printed.
+                    var traits = new ArrayList<String>();
+                    if (state.hasKeyword(Keyword.DOUBLE_STRIKE)) traits.add("Double strike");
+                    else if (state.hasKeyword(Keyword.FIRST_STRIKE)) traits.add("First strike");
+                    if (state.hasTrample()) traits.add("Trample");
+                    if (state.hasDeathtouch()) traits.add("Deathtouch");
+                    if (state.hasKeyword(Keyword.FLYING)) traits.add("Flying");
+                    if (state.hasKeyword(Keyword.MENACE)) traits.add("Menace");
+                    if (state.hasKeyword(Keyword.LIFELINK)) traits.add("Lifelink");
+                    if (!traits.isEmpty()) m.put("combatTraits", traits);
                     GameEntityView target = combat.getDefender(c);
+                    if (c.isCommander() && target instanceof PlayerView defender)
+                        m.put("priorCommanderDamage", defender.getCommanderDamage(c));
                     m.put("attacks", target instanceof PlayerView p ? String.valueOf(seatOf.get(p)) : String.valueOf(target));
                     if (target instanceof CardView card && card.getZone() == ZoneType.Battlefield)
                         m.put("defenderCard", handles.computeIfAbsent(card.getId(), k -> Match.token(8)));
@@ -725,7 +746,7 @@ final class Seat implements IRemote, Dialogs.Asker {
                 o.put("label", q.label().apply(option));
                 if (option instanceof CardView c) {
                     if (handles.containsKey(c.getId())) o.put("h", handles.get(c.getId()));
-                    if (c.canBeShownTo(me)) o.put("tip", c.getCurrentState().getType() + "\n" + c.getCurrentState().getOracleText());
+                    if (c.canBeShownTo(me)) look(o, c);
                 } else if (option instanceof PlayerView p) o.put("seat", seatOf.getOrDefault(p, -1));
                 options.add(o);
             }
@@ -777,7 +798,7 @@ final class Seat implements IRemote, Dialogs.Asker {
                 var o = new LinkedHashMap<String, Object>();
                 o.put("h", handle);
                 o.put("label", seen ? c.getCurrentState().getName() : "Hidden card");
-                if (seen) o.put("tip", c.getCurrentState().getType() + "\n" + c.getCurrentState().getOracleText());
+                if (seen) look(o, c);
                 o.put("on", s.chosen().contains(c));
                 more.add(o);
             }

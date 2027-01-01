@@ -2,7 +2,7 @@ extends ColorRect
 ## The menu inside a game, the help, and the question before giving up. Your game goes on behind it.
 
 const KEYS := [["X", "Pin a hovered card or close it. ← / → browse your hand."], ["I / V","Last play / reader and view settings"], ["F2 – F5 / Home","Focus a player’s mat / see all four"], ["Space", "The green button: next, OK, let it happen"], ["Backspace", "The red button: cancel, no"], ["T", "End your turn, or skip somebody else's"],
-	["1 to 9", "Take that choice from the list"], ["P", "Pause the computer players, and go on"], ["L", "What happened so far"], ["C", "Say something to your friends"],
+	["Tab", "Hold it to see the whole table, let go to return"], ["1 to 9", "Take that choice from the list"], ["P", "Pause the computer players, and go on"], ["L", "What happened so far"], ["C", "Say something to your friends"],
 	["R", "Tidy up your cards"], ["Q, E", "Turn a card while you drag it"], ["F", "Hold it to see the other side of a card"], ["Esc", "Close, or this menu"]]
 const MOUSE := ["Point at a card to read it. Hold Alt or Z to enlarge it. Press X to keep it open.", "A mint glow means: you can use this now. Click it, or drag it to the table.",
 	"Your cards can be moved about on the table as you like. Forge decides the rules, so that changes nothing in the game.",
@@ -53,7 +53,7 @@ func open(which: String) -> void:
 
 
 func _title(v: VBoxContainer, text: String) -> void:
-	var t := UI.label(text, 26, UI.GOLD)
+	var t := UI.title(text, 30)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
 
@@ -72,6 +72,9 @@ func _menu(v: VBoxContainer) -> void:
 		v.add_child(row)
 	v.add_child(UI.button("View and card reader",func(): open("view")))
 	v.add_child(UI.button("Help and keys", func(): open("help")))
+	var report := UI.button("Report a bug   ·   F8", hud.save_report)
+	report.tooltip_text = "Save a screenshot, public board state and recent diagnostic events locally. Your hand and chat may be visible. Nothing is sent."
+	v.add_child(report)
 	v.add_child(UI.button("Tips for beginners: " + ("on" if hud.tips.on else "off"), func(): hud.tips.turn(not hud.tips.on); open("menu")))
 	var s: Dictionary = Forge.state
 	if not s.is_empty() and not s.over and not s.players[0].lost and not s.get("crashed", false):
@@ -140,6 +143,13 @@ func _view_menu(v: VBoxContainer) -> void:
 	for seat in 4:
 		row.add_child(UI.button(hud.Words.name_of(seat).left(14),func(): hud.table.focus(seat); close(),hud.seat_color(seat).darkened(0.6)))
 	row.add_child(UI.button("Overview",func(): hud.table.focus(-1); close()))
+	var follow := UI.button("Follow turns   •   " + ("On" if hud.follow_turn else "Off"), func():
+		hud.follow_turn = not hud.follow_turn
+		hud._follow_key = ""
+		Forge.keep("follow_turn", hud.follow_turn)
+		open("view"), Hud.GO if hud.follow_turn else null)
+	follow.tooltip_text = "Focus the active player each turn and return to your mat when you choose blockers."
+	v.add_child(follow)
 	v.add_child(UI.label("Middle-drag to orbit   •   Right-drag or WASD to pan   •   Wheel to zoom",15,UI.DIM))
 	row = HBoxContainer.new()
 	v.add_child(row)
@@ -181,6 +191,8 @@ func _view_menu(v: VBoxContainer) -> void:
 			open("view")))
 	v.add_child(UI.button("Reduced motion   •   "+("On" if hud.table.reduced else "Off"),func():
 		hud.table.reduced = not hud.table.reduced
+		hud.table.room.calm = hud.table.reduced
+		hud.table.lead.calm = hud.table.reduced
 		Forge.keep("reduced",hud.table.reduced)
 		hud.table.quality(int(Forge.kept("quality",2)))
 		open("view")))

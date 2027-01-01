@@ -2,11 +2,14 @@ package vc;
 
 import forge.deck.Deck;
 import forge.deck.io.DeckSerializer;
+import forge.card.MagicColor;
+import forge.item.PaperCard;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -152,9 +155,48 @@ final class Decks {
     }
 
     private static List<Map<String, Object>> list(Map<String, Entry> entries) {
-        return entries.values().stream()
-                .map(e -> Map.<String, Object>of("id", e.id(), "name", e.name(), "commander", e.commander(), "own", e.own()))
-                .toList();
+        return entries.values().stream().map(Decks::about).toList();
+    }
+
+    /** What is worth knowing before you choose a deck: its colours, and how it is made up. */
+    private static Map<String, Object> about(Entry e) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("id", e.id());
+        m.put("name", e.name());
+        m.put("commander", e.commander());
+        m.put("own", e.own());
+        int creatures = 0, lands = 0, others = 0, cost = 0;
+        int[] curve = new int[8];
+        for (var entry : e.deck().getMain()) {
+            var rules = entry.getKey().getRules();
+            int n = entry.getValue();
+            if (rules.getType().isLand()) {
+                lands += n;
+                continue;
+            }
+            if (rules.getType().isCreature()) creatures += n;
+            else others += n;
+            int value = rules.getManaCost().getCMC();
+            cost += n * value;
+            curve[Math.min(7, value)] += n;
+        }
+        var colors = new StringBuilder();
+        for (byte color : MagicColor.WUBRG)
+            if (e.deck().getCommanders().stream().anyMatch(c -> c.getRules().getColorIdentity().hasAnyColor(color))) colors.append(MagicColor.toShortString(color));
+        m.put("colors", colors.toString());
+        m.put("creatures", creatures);
+        m.put("lands", lands);
+        m.put("others", others);
+        m.put("curve", curve);
+        m.put("average", creatures + others == 0 ? 0 : Math.round(10.0 * cost / (creatures + others)) / 10.0);
+        return m;
+    }
+
+    /** Every deck's commanders, by the id of the deck. */
+    Map<String, List<PaperCard>> commanders() {
+        var out = new LinkedHashMap<String, List<PaperCard>>();
+        entries.values().forEach(e -> out.put(e.id(), e.deck().getCommanders()));
+        return out;
     }
 
     /** Finds a deck by id, or a random one for null, "" or "random". */

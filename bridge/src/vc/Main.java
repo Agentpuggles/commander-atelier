@@ -88,6 +88,8 @@ public final class Main {
                         decks.refresh();
                         reply(x, 200, Map.of("decks", decks.list(), "rejected", decks.rejected));
                     }
+                    // Only asked for when somebody looks at the decks: it may have to look the commanders up first.
+                    case "/v1/covers" -> reply(x, 200, Map.of("covers", images.covers(decks.commanders())));
                     case "/v1/deck" -> {
                         JsonObject r = body(x);
                         reply(x, 200, decks.add(Json.str(r, "text", ""), Json.str(r, "name", ""), Json.str(r, "commander", "")));

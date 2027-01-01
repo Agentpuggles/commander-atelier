@@ -23,6 +23,7 @@ const NO := Color(0.38, 0.13, 0.13)
 const EDGE := 12.0
 
 var reader = preload("res://src/hud_reader.gd").new(self)
+var rail = preload("res://src/hud_rail.gd").new(self)
 var boards := []
 var table: Table
 var paused := false
@@ -36,6 +37,16 @@ var end = End.new(self)
 var sheet = Sheet.new(self)
 var tips = Tips.new(self)
 var late := 0                     ## answers that came after the question had gone. Harmless, but the test counts them.
+var herald = preload("res://src/hud_herald.gd").new(self)
+var opening = preload("res://src/hud_opening.gd").new(self)
+var follow_turn := false
+var _follow_key := ""
+var _diagnostics: Array = []
+var _reporting := false
+var _network := UI.label("", 14)
+var _network_tick := 0
+var _glance = null                ## the mat to go back to when Tab is let go
+var _turn_no := UI.label("", 14, UI.DIM)
 var _view_toggle: Button
 var _root := Control.new()
 var _ask := PanelContainer.new()
@@ -49,6 +60,7 @@ var _people := HFlowContainer.new()
 var _buttons := VBoxContainer.new()
 var _tools := HBoxContainer.new()
 var _pause: Button
+var _speed: Button
 var _log: Button
 var _choice = Choice.new(self)
 var _peek := {visible=false}
@@ -56,7 +68,8 @@ var _details := PanelContainer.new()
 var _toast := UI.label("", 19)
 var _toast_panel := PanelContainer.new()
 var _toast_until := 0
-var _banner := UI.label("", 66, UI.GOLD)
+var _banner := UI.title("", 44)
+var _calling: Tween
 var _asked := ""                  ## the question on show, so that it is only built when it changes
 var _asked_at := 0                ## since when
 var _changed_at := 0
@@ -81,6 +94,9 @@ func _ready() -> void:
 		plate.opened.connect(func(on): _show_details(seat if on else -1))
 		plates.append(plate)
 		_root.add_child(plate)
+	_root.add_child(rail)
+	_root.add_child(opening)
+	_root.add_child(herald)
 	_root.add_child(reader)
 	for i in 4:
 		var b := UI.button("Field",func(): show_pile(i,"battlefield"))
@@ -95,13 +111,23 @@ func _ready() -> void:
 	_make_question()
 	_pause = UI.tool("pause", "Pause the computer players (P)", _toggle_pause)
 	_log = UI.tool("list", "What happened (L)", func(): feed.toggle())
-	for b in [_pause, UI.tool("speed", "How fast the computer plays", _next_pace), _log, UI.tool("help", "Help and keys (H)", func(): sheet.open("help")), UI.tool("menu", "Menu (Esc)", func(): sheet.open("menu"))]:
+	_speed = UI.tool("speed", "How fast the computer plays", _next_pace)
+	for b in [_pause, _speed, _log, UI.tool("help", "Help and keys (H)", func(): sheet.open("help")), UI.tool("menu", "Menu (Esc)", func(): sheet.open("menu"))]:
 		_tools.add_child(b)
 	_view_toggle = UI.button("Overview",func(): table.focus(-1 if table.focus_seat == 0 and not table._manual_view else 0))
 	_view_toggle.tooltip_text = "Your mat (F2) or all four players (Home)"
-	for b in [_view_toggle,UI.button("Plays",reader.recent), UI.button("Hand",func(): show_pile(0,"hand")),UI.button("View",func(): sheet.open("view"))]:
-		b.add_theme_font_size_override("font_size",15)
+	_view_toggle.add_theme_font_size_override("font_size",15)
+	_view_toggle.custom_minimum_size.x = 96
+	_tools.add_child(_view_toggle)
+	_tools.move_child(_view_toggle,0)
+	for b in [UI.tool("book","Read the last plays (I)",reader.recent), UI.tool("hand","Your hand as a list",func(): show_pile(0,"hand")), UI.tool("eye","Camera, card reader and motion (V)",func(): sheet.open("view"))]:
 		_tools.add_child(b)
+		_tools.move_child(b,_tools.get_child_count()-3)
+	_network.add_theme_stylebox_override("normal", UI.box(Color("111725ee"), Color("475367"), 6, 7))
+	_network.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tools.add_child(_network)
+	_tools.move_child(_network, 0)
+	_network.visible = false
 	_root.add_child(_tools)
 	_root.add_child(feed.log_panel)
 	_root.add_child(tips)
@@ -138,7 +164,13 @@ func _make_question() -> void:
 	v.add_theme_constant_override("separation", 7)
 	_ask.add_child(v)
 	_head.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	v.add_child(_head)
+	_head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_head.add_theme_font_override("font", UI.font("strong"))
+	_head.mouse_filter = Control.MOUSE_FILTER_PASS
+	var top := HBoxContainer.new()
+	top.add_child(_head)
+	top.add_child(_turn_no)
+	v.add_child(top)
 	v.add_child(_phase)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -172,10 +204,14 @@ func reset() -> void:
 	pace = int(Forge.hello.get("last", {}).get("pace", 700))
 	_asked = ""
 	_active = -1
+	_diagnostics.clear()
+	_glance = null
+	_follow_key = ""
+	follow_turn = bool(Forge.kept("follow_turn", false))
 	_sent = {}
 	_next.clear()
 	for p in plates: p.forget()
-	for part in [feed, end, _choice]: part.forget()
+	for part in [feed, rail, herald, opening, end, _choice]: part.forget()
 	sheet.close()
 	stack_list.show_stack([])
 	tips.visible = false
@@ -188,21 +224,28 @@ func show_state(update: Dictionary) -> void:
 	if s.is_empty() or s.get("players", []).size() < 4: return
 	var p := Forge.prompt()
 	_changed_at = Time.get_ticks_msec()
+	_diagnostics.append({ms=_changed_at, turn=s.turn, phase=s.phase, active=s.active,
+		action=p.get("kind", "wait"), version=Forge.version, latency_ms=Forge.latency(),
+		life=s.players.map(func(player): return player.life)})
+	if _diagnostics.size() > 100: _diagnostics.pop_front()
 	if s.has("paused") and s.paused != paused: _paused(s.paused)
 	reader.receive(update)
+	rail.update()
 	if p.get("kind","wait")!="wait" or s.over: _details.visible = false
 	feed.custom_minimum_size.x = maxf(300, minf(_root.size.x*0.30,500))
 	feed.add(update.get("log", []), update.get("said", []))
 	end.remember(update.get("log", []))
 	feed.friends(friends())
 	_log.icon = UI.Symbols.icon("chat" if friends() else "list")
-	for b in [_pause, _tools.get_child(1)]: b.visible = hosting()
+	for b in [_pause, _speed]: b.visible = hosting()
 	stack_list.show_stack(s.get("stack", []))
 	combat.update_fight(s,p)
 	_choice.show_prompt({kind = "wait"} if s.over else p)
 	refresh()
 	end.show_state(s)
-	if _choice.visible or reader.visible or s.over: tips.visible=false
+	herald.show_state(s)
+	opening.show_state(s, p)
+	if _choice.visible or reader.visible or feed.open or s.over: tips.visible=false
 	elif p.get("kind","wait")!="wait": tips.show_state(s, p)
 	_call(s, p)
 	_go_on(p)
@@ -214,6 +257,10 @@ func refresh() -> void:
 	if s.is_empty(): return
 	var p := Forge.prompt()
 	var q := Words.question(s, p)
+	if p.get("kind") == "Block":
+		var lone := Table.Combat.lone_block(Forge.cards)
+		if not lone.is_empty():
+			q.sub = "%s has menace. Add another blocker or remove %s." % [Forge.cards[lone.attacker].name, Forge.cards[lone.blocker].name]
 	var aims := wanted_seats(p)
 	for seat in 4:
 		var who: Dictionary = s.players[seat]
@@ -259,12 +306,14 @@ func _show_question(s: Dictionary, p: Dictionary, q: Dictionary, aims: Array) ->
 	var kind := str(p.get("kind", "wait"))
 	var active := int(s.active)
 	_ask.visible = not s.over
-	_head.text = "Turn %d  ·  %s  ·  %s" % [int(s.turn), "Your turn" if active == 0 else Words.name_of(active), Words.phase(str(s.phase))] if active >= 0 else "Before the game"
+	_head.text = "%s  ·  %s" % ["Your turn" if active == 0 else Words.name_of(active), Words.phase(str(s.phase))] if active >= 0 else "Before the game"
+	_head.add_theme_color_override("font_color", UI.GOLD if active <= 0 else seat_color(active).lerp(Color.WHITE, 0.4))
+	_turn_no.text = "Turn %d" % int(s.turn) if active >= 0 else ""
 	_head.tooltip_text = _head.text
 	if kind=="ConfirmMulligan":
 		var cards := Forge.cards.values().filter(func(c): return c.zone=="hand" and int(c.seat)==0)
 		var count := cards.filter(func(c): return c.kind=="land").size()
-		q.sub = "%d lands in %d cards. Use Hand to review." % [count,cards.size()]
+		q.sub = "%d land%s in %d cards." % [count,"" if count==1 else "s",cards.size()]
 	_phase.show_step(str(s.phase), active == 0)
 	_phase.visible = active >= 0
 	var asks: bool = kind != "wait" and not s.over
@@ -296,7 +345,7 @@ func _show_question(s: Dictionary, p: Dictionary, q: Dictionary, aims: Array) ->
 	_asked = key
 	if new:
 		_asked_at = Time.get_ticks_msec()
-		if asks and not _choice.looking: feed.open = false
+		if asks and not _choice.looking and feed._page < 0: feed.open = false
 	_about = q.about
 	var c: Dictionary = Forge.cards.get(_about, {})
 	_thumb.visible = c.has("img")
@@ -345,6 +394,7 @@ func answers(q: Dictionary) -> Array:
 	if q.ok != "":
 		var b := UI.button(q.ok, func(): act("ok"), GO)
 		b.tooltip_text = (q.get("ok_tip", "") + "  (Space)").strip_edges()
+		b.set_meta("key", "Space")
 		out.append(b)
 	if q.cancel != "":
 		var b := UI.button(q.cancel, func(): act("cancel"), NO if not str(q.cancel).begins_with("Attack") else null)
@@ -353,6 +403,7 @@ func answers(q: Dictionary) -> Array:
 	if q.turn != "":
 		var b := UI.button(q.turn, func(): act("end_turn"))
 		b.tooltip_text = "Do nothing more until this turn is over  (T)"
+		b.set_meta("key", "T")
 		out.append(b)
 	return out
 
@@ -370,6 +421,12 @@ func _put_buttons(list: Array) -> void:
 			row.add_theme_constant_override("separation", 7)
 			_buttons.add_child(row)
 		row.add_child(b)
+	for b: Button in list:
+		var alone: bool = b.get_parent().get_child_count() == 1
+		if b.get_meta("key", "") == "Space":
+			b.add_theme_font_size_override("font_size", 19)
+			b.custom_minimum_size.y = 50
+		if b.has_meta("key") and (alone or b.text.length() < 9): UI.key(b, b.get_meta("key"))
 
 
 ## Why nothing is asked of you right now. Never empty.
@@ -401,14 +458,29 @@ func _call(s: Dictionary, p: Dictionary) -> void:
 	var now := Time.get_ticks_msec()
 	if not s.over and not s.players[0].lost:
 		if int(s.active) == 0 and _active != 0 and _active != -1: _shout("Your turn")
-		elif int(s.active) != 0 and not waits and _quiet > 0 and now - _quiet > 1500: _shout("Your answer?", 0.5)
+		elif int(s.active) != 0 and not waits and _quiet > 0 and now - _quiet > 1500: _ask_look.border_color = UI.GOLD
 	_active = int(s.active)
 	_quiet = (_quiet if _quiet > 0 else now) if waits else 0
 
 
-func _shout(_text_in: String, _scale := 1.0) -> void:
-	# Attention stays with the decision. No transient label over a legal target.
+## A word on the edge of the table, between your mat and your hand: never over something you may want to click.
+func _shout(text: String) -> void:
 	_ask_look.border_color = UI.GOLD
+	_banner.text = text
+	_banner.reset_size()
+	if _calling: _calling.kill()
+	_banner.modulate.a = 0.0
+	_calling = create_tween()
+	_calling.tween_property(_banner, "modulate:a", 1.0, 0.01 if table and table.reduced else 0.22)
+	_calling.tween_interval(1.1)
+	_calling.tween_property(_banner, "modulate:a", 0.0, 0.5)
+
+
+func _place_banner(w: float, h: float) -> void:
+	if _banner.modulate.a <= 0.0 or table == null: return
+	var high: float = table._hand_row().height + 11.0 if not table._hand.is_empty() else 0.0
+	_banner.position = Vector2(w * 0.5 + (table.hand_left - table.room_right) * 0.5 - _banner.size.x * 0.5, h - high - _banner.size.y - 4)
+	_banner.visible = not _choice.visible and not end.panel.visible
 
 # ---- What you do ----
 
@@ -553,7 +625,7 @@ func show_large(h: String) -> void:
 
 ## The panels nothing may cover.
 func solid() -> Array:
-	return (plates + [_tools, _ask, stack_list, combat, reader, tips, _choice, _details, feed.log_panel]).filter(func(p): return p.is_visible_in_tree())
+	return (plates + [_tools, _ask, stack_list, combat, reader, rail, tips, _choice, _details, feed.log_panel]).filter(func(p): return p.is_visible_in_tree())
 
 
 ## Where the cards on the table are on the screen.
@@ -632,18 +704,27 @@ func _place() -> void:
 		b.modulate = UI.GOLD if count else Color.WHITE
 		b.position = Vector2(plate.position.x + plate.size.x - b.size.x - 9, plate.position.y+5)
 		b.visible = not _choice.visible and not end.panel.visible
+	var rail_top: float = tips.position.y + tips.size.y + 8 if tips.visible else plates[1].size.y + 20
+	rail.position = Vector2(EDGE, rail_top)
+	rail.visible = not reader.visible and not feed.open and not _choice.looking and not end.panel.visible
+	rail.room(plates[0].position.y - rail_top - 12)
 	if table:
 		table.room_top = maxf(100,plates[2].size.y + 14)
-		var left := maxf(300.0, maxf(plates[0].size.x,plates[1].size.x))
-		if reader.visible: left = maxf(left,reader.size.x)
-		if feed.open: left = maxf(left,feed.log_panel.size.x)
-		table.room_left = left + EDGE + 14
+		# One place for the camera, whether or not somebody's play is on show: the reader then covers no more than the margin of a mat.
+		var side: float = reader.wide(_root.size) if reader.duration != 0 else 0.0
+		table.room_left = maxf(326.0, side - 44.0)
+		table.hand_left = maxf(table.room_left, reader.size.x + 24.0) if reader.visible else maxf(table.room_left, feed.log_panel.size.x + 24.0) if feed.open else table.room_left
 		table.room_right = maxf(_ask_wide(),maxf(_ask.size.x,plates[3].size.x)) + EDGE + 12
 		_view_toggle.text = "Overview" if table.focus_seat == 0 and not table._manual_view else "My mat"
 		table.with_hud = true
 	_toast_panel.position = Vector2((w - _toast_panel.size.x) / 2, h * 0.66 - _toast_panel.size.y / 2)
 	_toast_panel.visible = _toast_panel.visible and not _choice.visible and not end.panel.visible
 	end.place()
+	_place_banner(w,h)
+	if table:
+		opening.place(table.room_left, w - table.room_right, h)
+		herald.place(plates[1].get_rect().end.x + 10, _tools.position.x - 10)
+		feed.modulate.a = 0.0 if is_instance_valid(herald._now) and herald.visible else 1.0
 	if _details.visible:
 		var plate: Control = plates[_details.get_meta("seat")]
 		var above: bool = plate == plates[0] or plate == plates[3]
@@ -652,14 +733,91 @@ func _place() -> void:
 		if _details.get_rect().intersects(_ask.get_rect()) or (stack_list.visible and _details.get_rect().intersects(stack_list.get_rect())): _details.visible = false
 
 
+# Deliberately omit invites, player names, chat, hand contents and raw server logs.
+func report_state() -> Dictionary:
+	var s := Forge.state
+	var players := []
+	for player in s.get("players", []):
+		var item := {}
+		for field in ["life","lost","connected","human","hand","library","damage","place"]:
+			if player.has(field): item[field] = player[field]
+		players.append(item)
+	var board := []
+	for c in Forge.cards.values():
+		if c.zone != "battlefield": continue
+		var item := {}
+		for field in ["seat","name","pt","dmg","tapped","sick","combatTraits","priorCommanderDamage"]:
+			if c.has(field): item[field] = c[field]
+		board.append(item)
+	return {release=Forge.release_version(), engine=Engine.get_version_info().string,
+		os=OS.get_name(), viewport=str(_root.size), fps=Engine.get_frames_per_second(),
+		role="Guest" if Forge.guest else "Host" if Forge.hosting else "Solo",
+		reconnects=Forge.recovered, late_actions=late, turn=s.get("turn"), phase=s.get("phase"),
+		action=Forge.prompt().get("kind"), active=s.get("active"), players=players,
+		battlefield=board, stack_count=s.get("stack",[]).size()}
+
+
+func save_report() -> void:
+	if _reporting or Forge.state.is_empty(): return
+	_reporting = true
+	sheet.close()
+	var path := Forge.data.path_join("reports").path_join(Time.get_datetime_string_from_system().replace(":", "-") + "-" + str(Time.get_ticks_msec()))
+	var success := DirAccess.make_dir_recursive_absolute(path) == OK
+	if success:
+		for file in ["state.json", "events.json"]:
+			var output := FileAccess.open(path.path_join(file), FileAccess.WRITE)
+			if not output:
+				success = false
+				break
+			output.store_string(JSON.stringify(report_state() if file == "state.json" else _diagnostics, "  "))
+			output.flush()
+			success = success and output.get_error() == OK
+			output.close()
+	if success and DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		var shot := _root.get_viewport().get_texture().get_image()
+		success = shot != null and shot.save_png(path.path_join("table.png")) == OK
+	_reporting = false
+	if not success:
+		say("Could not save the full report. Check available disk space.")
+		return
+	print("Local report saved in ", path)
+	if not OS.has_environment("VC_TEST"): OS.shell_open("file://" + path)
+	say("Report saved locally. Review the screenshot for private information before sharing.")
+
+
+func _connection(now: int) -> void:
+	_network.visible = Forge.at_table()
+	if not _network.visible or now < _network_tick: return
+	_network_tick = now + 500
+	var ms := Forge.latency()
+	var tint := UI.GOOD
+	var label := "Host" if Forge.hosting else "Online"
+	if Forge.disconnected_at:
+		label = "Retrying · %ds" % int((now - Forge.disconnected_at) / 1000.0)
+		tint = UI.BAD
+	elif Forge.hosting and Forge.state.players.any(func(p): return p.get("human",false) and not p.lost and not p.get("connected",true)):
+		label = "Seat held"
+		tint = UI.GOLD
+	elif ms >= 0:
+		tint = UI.GOOD if ms < 120 else UI.GOLD if ms < 250 else UI.BAD
+		label = "%s · %d ms" % ["Host" if Forge.hosting else ("Good" if ms < 120 else "Fair" if ms < 250 else "Slow"), ms]
+	_network.text = label
+	_network.add_theme_color_override("font_color", tint)
+	_network.tooltip_text = ("Slowest connected guest" if Forge.hosting else "Round trip to host") + " · Green under 120 ms, amber under 250 ms, red from 250 ms. TCP has no latency reading."
+
+
 func _process(_delta: float) -> void:
 	if not visible or Forge.state.is_empty(): return
 	if not sheet.visible and not _choice.visible and not feed.open and not end.panel.visible and not get_viewport().gui_get_focus_owner() is LineEdit and not Input.is_key_pressed(KEY_CTRL) and not Input.is_key_pressed(KEY_ALT):
 		var x := int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A))
 		var z := int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W))
 		if x or z: table.move_view(Vector2(x,z),_delta)
+	_connection(Time.get_ticks_msec())
+	_follow_player()
 	reader.place(_root.size,_delta)
 	var now := Time.get_ticks_msec()
+	_look_up()
 	if _toast_panel.visible and now > _toast_until: _toast_panel.visible = false
 	if not _next.is_empty(): _go_on(Forge.prompt())
 	if _quiet > 0 and now - _quiet > 9000 and Engine.get_process_frames() % 60 == 0: refresh()
@@ -668,8 +826,40 @@ func _process(_delta: float) -> void:
 	_leave_table()
 
 
+## Move once per turn or blocking decision. Manual adjustments then stay put.
+func _follow_player() -> void:
+	if not follow_turn or not table or _glance != null or sheet.visible or _choice.visible or feed.open: return
+	if table._pressing or table._doing != "" or table._camera_button != 0: return
+	var s := Forge.state
+	if s.get("over", false) or int(s.get("active", -1)) < 0: return
+	var seat := 0 if Forge.prompt().get("kind") == "Block" else int(s.active)
+	var key := "%d/%d" % [int(s.turn), seat]
+	if key == _follow_key: return
+	_follow_key = key
+	if table.focus_seat != seat or table._manual_view:
+		var pitch := table._pitch if table.focus_seat >= 0 else Table.MAT_PITCH
+		table.focus(seat)
+		table._pitch = pitch
+
+
+## While Tab is held you see the whole table. Letting go brings you back to where you were.
+func _look_up() -> void:
+	if table == null: return
+	var want: bool = Input.is_key_pressed(KEY_TAB) and not Input.is_key_pressed(KEY_ALT) and not sheet.visible and not get_viewport().gui_get_focus_owner() is LineEdit
+	if want and _glance == null and (table.focus_seat >= 0 or table._manual_view):
+		_glance = table.save_view()
+		table.focus(-1)
+	elif not want and _glance != null:
+		if table.focus_seat < 0 and not table._manual_view: table.restore_view(_glance)
+		_glance = null
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not visible or not event.pressed or event.echo or Forge.state.is_empty():
+		return
+	if event.keycode == KEY_F8:
+		get_viewport().set_input_as_handled()
+		save_report()
 		return
 	if event.keycode == KEY_ESCAPE:
 		if sheet.visible: sheet.close()

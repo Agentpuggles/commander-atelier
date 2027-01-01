@@ -19,7 +19,7 @@ var _pause_busy := false
 var _rules := false
 var _back := false
 var _pic := UI.face("",Vector2.ZERO)
-var _title := UI.label("",19)
+var _title := UI.title("",23,UI.TEXT)
 var _meta := UI.label("",15,UI.GOLD)
 var _body := UI.rich(20)
 var _row := HBoxContainer.new()
@@ -292,6 +292,11 @@ func _pause_check() -> void:
 		owns_pause = false
 		hud.say(msg)
 
+## How much of the left side it takes when it opens.
+func wide(room: Vector2) -> float:
+	var top := maxf(100,hud.plates[1].size.y+14)
+	return maxf(334,minf(room.y*fraction,room.y-top-hud.plates[0].size.y-120.0)*63.0/88.0+16)
+
 func place(room: Vector2, dt: float) -> void:
 	visible = not shown.is_empty() and not hud._choice.visible and not hud.feed.open and not hud.sheet.visible and not hud.end.panel.visible
 	_pause_check()
@@ -299,8 +304,7 @@ func place(room: Vector2, dt: float) -> void:
 	var top := maxf(100,hud.plates[1].size.y+14)
 	var available: float = room.y - top - hud.plates[0].size.y - 18
 	var h := minf(room.y*fraction,available-102.0)
-	var w := maxf(334,h*63.0/88.0+16)
-	size = Vector2(w,h+102)
+	size = Vector2(maxf(334,h*63.0/88.0+16),h+102)
 	position = Vector2(10,top)
 	var over := get_global_rect().has_point(get_global_mouse_position())
 	if not pinned and not over:

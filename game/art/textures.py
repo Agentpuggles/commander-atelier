@@ -63,16 +63,17 @@ h = np.asarray(Image.fromarray((h * 255).astype("uint8")).filter(ImageFilter.Gau
 rough = layers(S, S, 8, 8, 6, 70)
 stone = np.clip(.25 + .5 * rough + .35 * (tone - .5), 0, 1)
 save("stone", tint(stone, (.10, .095, .10), (.40, .37, .35)) * (.35 + .65 * h[..., None]), h * .8 + rough * .7, 5)
-# Rug: rings of ornament.
+# Rug: a calm dark field with a pattern tone on tone, and gold only along its border, well away from the table.
 yy, xx = np.mgrid[0:S, 0:S] / S - .5
 edge = np.maximum(abs(xx), abs(yy))
-rug = tint(layers(S, S, 64, 64, 2, 90), (.20, .03, .045), (.34, .06, .07))
-for a, b, c in ((.47, .485, (.65, .48, .2)), (.40, .41, (.65, .48, .2)), (.33, .335, (.5, .36, .16))):
+rug = tint(layers(S, S, 64, 64, 2, 90), (.085, .020, .030), (.135, .032, .044))
+u, v = xx * 22, yy * 15 # the rug is 92 x 62, so these cells are square on the floor
+cell = np.hypot(u - np.round(u), v - np.round(v)); turn = np.arctan2(v - np.round(v), u - np.round(u))
+rug *= (1 + .30 * (abs(cell - .34 - .06 * np.cos(4 * turn)) < .022) + .22 * (abs(cell - .13 - .03 * np.cos(4 * turn + np.pi)) < .018))[..., None]
+for a, b, c in ((.476, .482, (.46, .32, .14)), (.424, .428, (.40, .28, .12)), (.488, .5, (.05, .012, .018))):
     rug[(edge > a) & (edge < b)] = c
-petal = (np.sin(xx * 2 * np.pi * 14) * np.sin(yy * 2 * np.pi * 14) > .55) & (edge > .415) & (edge < .465)
-rug[petal] = (.65, .48, .2)
-r, t = np.hypot(xx, yy), np.arctan2(yy, xx)
-rug[(abs(r - .2 - .03 * np.cos(8 * t)) < .006) | (abs(r - .1 - .02 * np.cos(8 * t + np.pi)) < .005)] = (.65, .48, .2)
+petal = (np.sin(xx * 2 * np.pi * 28) * np.sin(yy * 2 * np.pi * 19) > .62) & (edge > .432) & (edge < .470)
+rug[petal] = (.40, .28, .12)
 save("rug", rug * (.85 + .3 * layers(S, S, 128, 128, 2, 95)[..., None]))
 
 # ---- The cloth of the table: one calm felt that repeats, 7 table units wide. The colours of the players come at run time ----
