@@ -2,9 +2,9 @@
 
 Play four-player *Magic: The Gathering* Commander on a 3D tabletop for Linux. Bring a deck list or pick a Forge precon. Play solo against three computer opponents, or invite friends and let the computer fill the empty seats.
 
-[![Watch the 24-second Commander Atelier trailer](docs/trailer.jpg)](docs/commander-atelier.mp4)
+![Commander Atelier gameplay](docs/trailer.gif)
 
-[Watch the gameplay trailer (24 seconds, MP4)](docs/commander-atelier.mp4) · [Set up a Git clone](#set-up-a-git-clone) · [Controls](#table-controls)
+[Download the trailer with sound (MP4, 21 MB)](https://github.com/Agentpuggles/commander-atelier/raw/main/docs/commander-atelier.mp4) · [Set up a Git clone](#set-up-a-git-clone) · [Controls](#table-controls)
 
 ## Start your first game
 
@@ -131,3 +131,5 @@ Back up `save.json`, `settings.json`, and `decks/` to keep your game, preference
 ## Credits and license
 
 An unofficial fan project built with [Godot](https://godotengine.org/) and [Forge](https://github.com/Card-Forge/forge). See the inherited [GPL v3 license](LICENSE) and [Contributing](CONTRIBUTING.md). Magic trademarks and third-party card art belong to their respective owners.
+
+Commander Atelier is unofficial Fan Content permitted under the [Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy). Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
