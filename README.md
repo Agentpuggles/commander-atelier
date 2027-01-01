@@ -1,112 +1,133 @@
-<div align="center">
-<img src="game/assets/icon.svg" width="76" alt="">
-<h1>Commander Atelier</h1>
+# Commander Atelier
 
-**Four seats. One table. A front-row view of every attack.**
+Play four-player *Magic: The Gathering* Commander on a 3D tabletop for Linux. Bring a deck list or pick a Forge precon. Play solo against three computer opponents, or invite friends and let the computer fill the empty seats.
 
-Godot 4.8 · Forge Desktop 2.0.16 · JDK 17 · Linux
+[![Watch the 24-second Commander Atelier trailer](docs/trailer.jpg)](docs/commander-atelier.mp4)
 
-[Play](#first-game) · [Controls](#around-the-table) · [Playtesting](#playtesting) · [Contributing](CONTRIBUTING.md)
+[Watch the gameplay trailer (24 seconds, MP4)](docs/commander-atelier.mp4) · [Set up a Git clone](#set-up-a-git-clone) · [Controls](#table-controls)
 
-<img src="docs/table.png" width="100%" alt="The four player mats viewed from above, with commanders along the center of the table">
-</div>
+## Start your first game
 
-A tabletop client for four-player Commander. Forge handles the rules and computer opponents. Godot draws the table and keeps the action readable from your seat.
+### Linux AppImage (x86-64)
 
-- **See the attack coming.** Follow red attack arrows and blue blocks. The combat list keeps attackers, targets and blockers visible when the camera is across the table.
-- **Read at your pace.** Automatic previews skip your plays and opponents’ basic lands. Pin a spell, read its rules or step through the play history.
-- **Pick a deck by its commander.** Browse the decks as pictures, filter them by colour, and see the mana curve before you play.
-- **Look back at the game.** Recent plays stay listed at the left. At the end, a chart shows everybody's life turn by turn and how each player went out.
-- **Choose your opponents.** Mix Cautious, Normal, Reckless, Hard and Hardest profiles at the same table. Set how long the computer pauses between actions.
+The AppImage bundles Godot, Java, and Forge. If you downloaded the Linux tar archive, extract it first. In the folder containing the AppImage, run
 
-## First game
+```bash
+chmod +x Commander-Atelier-x86_64.AppImage
+./Commander-Atelier-x86_64.AppImage
+```
 
-**Linux PC • CachyOS KDE Plasma and Zorin OS GNOME • x86-64**
+The first launch adds **Commander Atelier** to your applications menu. Launch a new AppImage once to update that installed copy. For a one-off run without changing the menu or installed copy, use `./Commander-Atelier-x86_64.AppImage --portable`. Both modes use the same [player data](#player-data). An internet connection is needed for uncached card art.
 
-1. Download **Commander-Atelier-Linux.tar** from the release or get it from the host.
-2. Right-click the archive and choose **Extract Here**. Double-click **Commander-Atelier-x86_64.AppImage** and choose **Run** if asked.
-3. Choose **Play alone** and pick a deck. Next time, search for **Commander Atelier** in your application menu.
+### Play solo
 
-The AppImage includes Godot, Java, Forge and the Commander precons. No terminal, administrator privileges or FUSE setup is needed. Internet access loads uncached card, token and commander pictures from Scryfall. The menu asks for the commanders of the decks it shows. Run the same release on each computer for multiplayer.
+1. Once Forge loads, choose **Play alone**. Pick a deck for each seat or leave the choices random.
+2. Choose **Start game**, then keep your opening hand or take a mulligan.
+3. When you have priority, click a highlighted card or drag it onto the table. Press **Space** to take the green action.
 
-If you received the bare AppImage, enable **Properties → Permissions → Allow executing file as program** or **Is executable** if necessary. The archive preserves this permission. Allow space for an installed copy and temporary extraction.
+**Lost track of a play?** Press **P** to pause the computer players in solo mode, then **I** to review recent plays. Press **P** again to resume.
 
-First launch saves the AppImage under `~/.local/share/commander-atelier/bin/` and installs a user menu entry and icon. Running an updated download replaces the installed copy. To uninstall, remove the bin folder, `~/.local/share/applications/commander-atelier.desktop` and `~/.local/share/icons/hicolor/scalable/apps/commander-atelier.svg`. Keep the rest of the data folder for decks and saves. A custom XDG_DATA_HOME replaces ~/.local/share.
+### Adjust effects and sound
 
-## Updates and multiplayer
+Commander arrivals have a gold burst and a rising chime. Blue sparks mark blocks, and heavy hits send a pulse around the affected life counter. In **Settings**, choose **Normal** or **High** graphics for these effects. Use **Effects** to adjust card and combat sounds separately from **Alerts**. During a game, press **V** and turn on **Reduced motion** to disable the bursts without muting the sounds.
 
-If you have v0.1.0, [download the latest Linux archive](https://github.com/Agentpuggles/commander-atelier/releases/latest/download/Commander-Atelier-Linux.tar) once and run the extracted AppImage. Use your application menu after that.
 
-Starting with v0.1.1, the installed app checks GitHub for a signed update on launch. Choose **Update & Restart** or **Later**. Click the version on the main menu to check again. Updates are optional, and the game can start offline. Leave multiplayer before updating. Host and guests must use the same version, including when returning to a saved game.
+## Play with friends
 
-## Build from source
+Use the same version of Commander Atelier on each computer. The host runs Forge for the table.
 
-These steps are for developers. Players can use the packaged app above.
+- **Host** — Choose **Play with friends → Host**, assign the other seats to friends or computers, and choose **Open the table**. Follow the connection instructions, then select **Copy invite** and send it to your friends.
+- **Guests** — Choose **Play with friends → Join**, paste the invite, and select **Join**. Pick a deck and click **I am ready**.
+- **Host** — Once everyone is ready, choose **Start the game**.
 
-Use Linux with Bash, flock, Godot 4.8 on your PATH as `godot`, and JDK 17 with both `java` and `javac`. Download [Forge Desktop](https://github.com/Card-Forge/forge/releases) separately. The bridge was tested with **2.0.16**. Other releases can change the Java API.
+### Connection and recovery
 
-Extract Forge into `Forge/` beside `Play.sh`, or point the launcher at the folder containing `res/` and one `forge-gui-desktop-*-jar-with-dependencies.jar`.
+For playit.gg, use Custom UDP with Proxy Protocol off and the local address shown in the lobby (normally `127.0.0.1:36777`). Share the complete invitation privately. The top bar shows round-trip latency for UDP. The host sees the slowest connected guest. Green means under 120 ms, amber under 250 ms, and red 250 ms or higher.
+
+Guests retry after network drops. If the guest game crashes, relaunch the same copy to automatically try the last active UDP seat. The host must keep the table open. After a normal exit use **Back to your friend's table**. The saved seat expires after 24 hours. The host can remove a disconnected guest, which gives up that seat.
+
+### Report a problem
+
+During a match press **F8** or **Esc → Report a bug**. The game opens a local folder under `reports` in the game data directory containing a screenshot, a public board summary and up to 100 recent diagnostic events. Nothing is uploaded. Check the screenshot for private cards, chat and names before sharing.
+
+## Bring your own deck
+
+Open **Decks → Add your own deck…** and paste a plain-text export with one entry per line, such as `1 Sol Ring`. If the list omits the commander, enter its name in the commander field. For partners, use `Name A + Name B`. Choose **Add deck**.
+
+You can also put Forge `.dck` files or plain-text `.txt` lists in the [player data folder](#player-data) under `decks/`. Reopen **Decks** to see them.
+
+## Table controls
+
+Your blue mat is at the lower left in the overview. The upper mats face their owners. Each player keeps life and exile on their left, with the library and graveyard on their right. Commanders and partners sit in the center strip.
+
+| Action | Control |
+| --- | --- |
+| Show all controls | **H** |
+| Return to your mat | **F2** or **My mat** |
+| Focus another player | **F3**, **F4**, **F5** |
+| See the whole table | **Home** or **Overview** |
+| Pan or zoom | Right-drag or **WASD** to pan. Scroll to zoom toward the pointer. |
+| Orbit or tilt | Middle-drag or **Shift + right-drag**. Move sideways to rotate or vertically to tilt from 35° to 90°. |
+| Choose a camera angle | **V** → **Low** (45°), **Seated** (70°), or **Overhead** (90°) |
+| Follow the active player | **V** → **Follow turns**. Off by default. The camera returns to your mat when you choose blockers. |
+| Peek at the whole table | Hold **Tab**. Release to restore your pan, zoom and rotation. |
+| Review turns | **L** opens the log. Use the arrows to change turns and **Latest** to return to live play. |
+| Inspect a card in hand | Hover over it |
+| Rearrange permanents | Drag within their area. Press **R** to tidy up. |
+
+Focusing a far mat turns the camera 180° to read that player's cards upright. Your hand stays upright. Overview restores the original table orientation.
+
+### Read combat and turn history
+
+During combat, the right panel shows attackers, targets, blocker stats and key attacking abilities. Red rows are unblocked, blue rows have blockers, and gold marks a selection. The preview estimates damage to you before the damage step, including double strike, trample, marked damage and deathtouch. It checks the 21-damage threshold separately for each commander. It assumes attackers survive and assign maximum excess damage. Responses, prevention and other abilities can change the result.
+
+The **L** log keeps the last 100 turns observed in this session. Each life change shows the net gain or loss for the turn, followed by the ending total in parentheses.
+
+### Find a card or review a play
+
+**Field** lists a player's entire battlefield, including cards that no longer fit on the mat. **Hand** shows your cards. Search a pile by name, type, or rules text. Each word can match a different part of the card, so `bird flying` finds Birds with flying. Use **Highlighted only** to narrow the list to the current decision.
+
+**I** or **Plays** opens the play history. Automatic previews skip your plays and opponents’ basic lands, but the history keeps them. Choose **Pin** to hold a preview, use **←** and **→** to step through plays, and choose **Rules** for readable card text.
+
+Press **V** to change preview size, duration, and filters. In solo games, enable **Wait while I read** and select **Until closed** to read at your own pace.
+
+| Preview filter | What appears |
+| --- | --- |
+| Standard | Opponents’ spells, abilities, and nonbasic lands |
+| No lands | Spells and abilities |
+| Spells only | Spells only. Activated and triggered abilities are skipped. |
+| Targets me | Plays that explicitly target you or your cards. Untargeted effects such as board wipes can slip through. |
+
+## Set up a Git clone
+
+Git excludes the Forge runtime, local decks, imported assets, and build cache. Unpack Forge Desktop into `Forge/` beside `Play.sh`. The bundled copy uses Forge **2.0.16**. The directory must contain `res/` and exactly one `forge-gui-desktop-*-jar-with-dependencies.jar`.
+
+If your folder includes `Forge/`, open a terminal beside [Play.sh](Play.sh) and run the launcher. Keep the folder together if you move it.
+
+```bash
+./Play.sh
+```
+
+The launcher needs Godot, a JDK with both `java` and `javac`, Bash, and `flock`. This copy was tested with Godot 4.8 and JDK 17. The first launch can take a moment while Godot imports assets and the launcher compiles the Java bridge. Uncached card art needs an internet connection.
+
+If Forge is already installed elsewhere, point the launcher at its directory.
 
 ```bash
 FORGE_HOME="/path/to/forge-desktop" ./Play.sh
 ```
 
-The first start compiles the bridge and imports the art. Choose **Play alone**, pick a deck and three opponents, then **Start game**. Use a Forge precon or put a Commander .dck file in `decks/` before first launch. Card pictures load on demand over the network.
+Forge supplies Commander precons, so you can start without a personal deck collection. After the first launch, run the table layout check from the project root with the following command.
 
-Save data defaults to `~/.local/share/commander-atelier`, respecting XDG_DATA_HOME. Add further decks to the data folder's `decks/` directory. Set ATELIER_DATA to an absolute path for an independent profile.
+```bash
+VC_START=/dev/null godot --headless --path game res://src/test_table.tscn
+```
 
-### Publishing an update
+## Player data
 
-For the maintainer, commit the reviewed changes on main, then run `scripts/publish.sh` from the original signing checkout. It increments the patch version if needed, uses the latest commit titles for notes (override with `docs/releases/vX.Y.Z.md`), packages and tests, signs the update record, pushes main and publishes a GitHub release after checking the draft uploads. It uses the GitHub CLI, OpenSSL, Python 3, desktop-file-utils, Godot and the packaging tools below. The private signing key lives outside the tracked tree at `.git/atelier-release.pem`. Back it up privately. Never include it with a release.
+The default folder is `~/.local/share/commander-atelier/`. If set, `XDG_DATA_HOME` replaces `~/.local/share`. Set `ATELIER_DATA` to override the entire folder.
 
-### Play with a friend
-
-Use the same version on both computers. Choose **Play with friends → Host**, add a friend seat, and open the table. For playit.gg select Custom UDP, set Proxy Protocol to None and point it at the address shown in the lobby (normally `127.0.0.1:36777`). Keep the agent running. Paste the public address with its port, then send the complete **Copy invite** line privately. Your friend chooses **Join**, pastes the invite, picks a deck and marks ready.
-
-Keep the host open if a guest disconnects. Guests retry after a network drop. Relaunch after a crash to try the saved UDP seat automatically. After a normal exit use **Back to your friend's table**. A saved seat expires after 24 hours.
-
-### Packaging a release
-
-From the Git checkout, with Forge configured, run `game/pack/build.sh --download`. It downloads checksum-pinned tools, compiles the bridge and packages a private Java runtime, Godot, source and licenses. Build tools include Git, Bash, curl, bsdtar, GNU tar, gzip, binutils and rsvg-convert. The outputs in `build/` are the AppImage, checksum and permission-preserving tar archive. Attach the archive to a release for easy installation. Keep personal assets out of the tracked game directory.
-
-## Around the table
-
-| Action | Control |
-| --- | --- |
-| Follow turns and face the active mat | V → Follow turns |
-| Review life changes by turn | L, then the previous or next turn button |
-| Save a local bug report | F8. Review your hand and chat in the screenshot before sharing. |
-| Play a highlighted card | Click or drag from hand |
-| Inspect a hand card | Hover and hold Alt or Z |
-| Pin a card / close the reader | X / X or Esc |
-| Browse a pinned hand card / inspect an attacker | Left and right arrows / hover its combat row |
-| Block | Choose an attacker in the list, then a legal blocker on your mat |
-| Accept the green action | Space |
-| Focus your mat or another seat | F2 or F3–F5 |
-| Overview / camera settings | Home / V |
-| Glance at the whole table | Hold Tab, let go to return |
-| Read a recent play | Hover it in the list at the left, click to pin |
-| Pan / orbit / zoom | Right drag or WASD / middle drag / wheel |
-| Review plays / pause solo game | I / P |
-| Tidy the mat / show help | R / H |
-
-## Playtesting
-
-Run `./scripts/test.sh` for offline layout, camera, preview and combat checks. No Forge installation is needed for these checks.
-
-For an accelerated match with the real engine, install Gamescope and run `./scripts/playtest.sh` with Forge configured as above. An optional first argument selects a deck by name. The test player exercises the controls with randomized moves. It is useful for finding stuck prompts and visual bugs. Its win rate says little about a deck.
-
-Results go under `playtests/` with a separate save, screenshots, combat events and sound cue timestamps. Dummy audio logs events without playing them through speakers. Review the final turn summary for late or rejected actions.
-
-## Project map
-
-| Folder | Contents |
-| --- | --- |
-| [game/src](game/src) | Table layout, interaction, HUD, effects and audio |
-| [bridge/src/vc](bridge/src/vc) | Forge integration, card state and player prompts |
-| [game/art](game/art) | Room, texture and sound generators |
-| [scripts](scripts) | Offline checks and full match runner |
+Back up `save.json`, `settings.json`, and `decks/` to keep your game, preferences, and decks. The source launcher copies bundled `.dck` files from the project’s `decks/` folder on initial setup. Add new files directly to your player data folder afterward.
 
 ## Credits and license
 
-An unofficial fan project built with [Godot](https://godotengine.org/) and [Forge](https://github.com/Card-Forge/forge). See the inherited [GPL v3 license](LICENSE). Magic trademarks and third-party card art belong to their respective owners. The Forge runtime, deck collection, card image cache and personal music are excluded from this repository.
+An unofficial fan project built with [Godot](https://godotengine.org/) and [Forge](https://github.com/Card-Forge/forge). See the inherited [GPL v3 license](LICENSE) and [Contributing](CONTRIBUTING.md). Magic trademarks and third-party card art belong to their respective owners.
